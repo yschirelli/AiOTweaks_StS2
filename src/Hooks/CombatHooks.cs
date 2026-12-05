@@ -123,30 +123,34 @@ public static class CombatHooks
     public static class CreatureLoseHpInternalPatch
     {
         [HarmonyPrefix]
-        public static void Prefix(MegaCrit.Sts2.Core.Entities.Creatures.Creature __instance, ref decimal amount)
+        public static void Prefix(MegaCrit.Sts2.Core.Entities.Creatures.Creature __instance, ref decimal amount, object[] __args)
         {
+            bool isDryRun = __args is { Length: > 1 } && __args[1] is bool dry && dry;
             decimal originalAmount = amount;
             if (__instance.IsPlayer)
             {
 #if DEBUG
-                AIOTweaks.Core.Diagnostics.TurnMetricsTracker.RecordDirectDamage(amount);
-#endif
-                if (RuntimeStateManager.GodModeEnabled || ConfigManager.Current.CombatSandbox.GodMode)
+                if (!isDryRun)
                 {
-                    amount = ProcessPlayerIncomingDamage((int)amount);
+                    AIOTweaks.Core.Diagnostics.TurnMetricsTracker.RecordDirectDamage(amount);
                 }
-                if (amount != originalAmount)
+#endif
+                if (RuntimeStateManager.GodModeEnabled)
+                {
+                    amount = ProcessPlayerIncomingDamage((int)amount, log: !isDryRun);
+                }
+                if (!isDryRun && amount != originalAmount)
                 {
                     ModLogger.Verbose("CombatHooks", $"Player LoseHpInternal intercept: {originalAmount} -> {amount}");
                 }
             }
             else
             {
-                if (RuntimeStateManager.OneHitKillEnabled || ConfigManager.Current.CombatSandbox.OneHitKill)
+                if (RuntimeStateManager.OneHitKillEnabled)
                 {
-                    amount = ProcessMonsterIncomingDamage((int)amount, __instance.CurrentHp);
+                    amount = ProcessMonsterIncomingDamage((int)amount, __instance.CurrentHp, log: !isDryRun);
                 }
-                if (amount != originalAmount)
+                if (!isDryRun && amount != originalAmount)
                 {
                     ModLogger.Verbose("CombatHooks", $"Monster LoseHpInternal intercept ({__instance.GetType().Name}): {originalAmount} -> {amount}");
                 }
@@ -334,7 +338,7 @@ public static class CombatHooks
                 AIOTweaks.Core.Diagnostics.TurnMetricsTracker.RecordBlockDamage(amount);
             }
 #endif
-            if (__instance.IsPlayer && (RuntimeStateManager.GodModeEnabled || ConfigManager.Current.CombatSandbox.GodMode))
+            if (__instance.IsPlayer && RuntimeStateManager.GodModeEnabled)
             {
                 ModLogger.Verbose("CombatHooks", $"GodMode prevented {amount} block damage on player.");
                 amount = 0; // Don't lose block in god mode
@@ -378,24 +382,17 @@ public static class CombatHooks
         }
     }
 
+#if DEBUG
     [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Entities.Players.PlayerCombatState), "ResetEnergy")]
     public static class PlayerCombatStateResetEnergyPatch
     {
         [HarmonyPrefix]
-        public static void Prefix(MegaCrit.Sts2.Core.Entities.Players.PlayerCombatState __instance)
+        public static void Prefix()
         {
             try
             {
-#if DEBUG
                 AIOTweaks.Core.Diagnostics.TurnMetricsTracker.OnTurnStart();
                 AIOTweaks.Core.Diagnostics.GameplayInvariantMonitor.CheckInvariants("TurnStart");
-#endif
-                int maxEnergy = RunTweaksSaveManager.GetEffectivePreRunTweaks().MaxEnergy;
-                var player = GameHelper.GetActivePlayer();
-                if (player != null && maxEnergy > 0 && maxEnergy != 3 && player.MaxEnergy != maxEnergy)
-                {
-                    player.MaxEnergy = maxEnergy;
-                }
             }
             catch (Exception ex)
             {
@@ -403,6 +400,7 @@ public static class CombatHooks
             }
         }
     }
+#endif
 
     [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Entities.Cards.CardEnergyCost), "GetAmountToSpend")]
     public static class CardEnergyCostGetAmountToSpendPatch
@@ -433,7 +431,7 @@ public static class CombatHooks
         [HarmonyPrefix]
         public static bool Prefix(MegaCrit.Sts2.Core.GameActions.Multiplayer.PlayerChoiceContext choiceContext, MegaCrit.Sts2.Core.Models.CardModel card, bool causedByEthereal, bool skipVisuals, ref System.Threading.Tasks.Task<MegaCrit.Sts2.Core.Entities.Cards.CardPileAddResult?> __result)
         {
-            if (RuntimeStateManager.NoCardExhaustEnabled || ConfigManager.Current.CombatSandbox.NoCardExhaust)
+            if (RuntimeStateManager.NoCardExhaustEnabled)
             {
                 ModLogger.Info($"NoCardExhaust active: retaining card '{card?.GetType().Name}' to Discard pile instead of exhausting.");
                 __result = RedirectToDiscardAsync(card, skipVisuals);
@@ -464,7 +462,7 @@ public static class CombatHooks
         [HarmonyPrefix]
         public static bool Prefix(MegaCrit.Sts2.Core.Models.PotionModel __instance)
         {
-            if (RuntimeStateManager.InfinitePotionsEnabled || ConfigManager.Current.CombatSandbox.InfinitePotions)
+            if (RuntimeStateManager.InfinitePotionsEnabled)
             {
                 try
                 {
@@ -490,11 +488,14 @@ public static class CombatHooks
     /// <summary>
     /// Processes incoming damage to the player. If GodMode is active, prevents damage.
     /// </summary>
-    public static int ProcessPlayerIncomingDamage(int incomingDamage)
+    public static int ProcessPlayerIncomingDamage(int incomingDamage, bool log = true)
     {
-        if (RuntimeStateManager.GodModeEnabled || ConfigManager.Current.CombatSandbox.GodMode)
+        if (RuntimeStateManager.GodModeEnabled)
         {
-            ModLogger.Info($"CombatHook: GodMode absorbed {incomingDamage} incoming damage.");
+            if (log)
+            {
+                ModLogger.Info($"CombatHook: GodMode absorbed {incomingDamage} incoming damage.");
+            }
             return 0;
         }
 
@@ -504,14 +505,17 @@ public static class CombatHooks
     /// <summary>
     /// Processes damage dealt to enemies. If OneHitKill is active, guarantees lethal damage even at high Endless HP.
     /// </summary>
-    public static int ProcessMonsterIncomingDamage(int incomingDamage, int targetCurrentHp = 0)
+    public static int ProcessMonsterIncomingDamage(int incomingDamage, int targetCurrentHp = 0, bool log = true)
     {
-        if (RuntimeStateManager.OneHitKillEnabled || ConfigManager.Current.CombatSandbox.OneHitKill)
+        if (RuntimeStateManager.OneHitKillEnabled)
         {
             if (incomingDamage > 0)
             {
                 int lethal = ModMath.ComputeOneHitKillDamage(incomingDamage, targetCurrentHp);
-                ModLogger.Info($"CombatHook: OneHitKill modified damage {incomingDamage} -> {lethal}");
+                if (log)
+                {
+                    ModLogger.Info($"CombatHook: OneHitKill modified damage {incomingDamage} -> {lethal}");
+                }
                 return lethal;
             }
         }
@@ -524,8 +528,7 @@ public static class CombatHooks
     /// </summary>
     public static bool ShouldBypassEnergyCost()
     {
-        bool bypass = RuntimeStateManager.InfiniteEnergyEnabled || ConfigManager.Current.CombatSandbox.InfiniteEnergy;
-        return bypass;
+        return RuntimeStateManager.InfiniteEnergyEnabled;
     }
 
 #if DEBUG

@@ -10,9 +10,6 @@ namespace AIOTweaks.Cheats;
 /// </summary>
 public static class InventoryDirector
 {
-    public static event Action<int>? OnGoldModified;
-    public static event Action<int, int>? OnHealthModified;
-
     public static Player? GetActivePlayer()
     {
         return GameHelper.GetActivePlayer();
@@ -30,7 +27,6 @@ public static class InventoryDirector
                 player.Gold = Math.Max(0, player.Gold + amount);
                 ModLogger.Verbose("InventoryDirector", $"Updated player.Gold: {oldGold} -> {player.Gold}");
                 ModLogger.Info($"Added {amount} Gold to player inventory (Total: {player.Gold}).");
-                OnGoldModified?.Invoke(amount);
                 return;
             }
 
@@ -57,7 +53,6 @@ public static class InventoryDirector
                 player.Gold = safeAmount;
                 ModLogger.Verbose("InventoryDirector", $"Set player.Gold: {oldGold} -> {player.Gold}");
                 ModLogger.Info($"Set player Gold to {safeAmount}.");
-                OnGoldModified?.Invoke(safeAmount);
                 return;
             }
 
@@ -87,7 +82,6 @@ public static class InventoryDirector
                 ModLogger.Verbose("InventoryDirector", $"Healing player creature ({player.Creature.CurrentHp}/{player.Creature.MaxHp}) by {amount} HP...");
                 GameHelper.ModifyCreatureHealth(player.Creature, amount);
                 ModLogger.Info($"Healed player for {amount} HP (Current: {player.Creature.CurrentHp}/{player.Creature.MaxHp}).");
-                OnHealthModified?.Invoke(player.Creature.CurrentHp, player.Creature.MaxHp);
                 return;
             }
 
@@ -140,7 +134,7 @@ public static class InventoryDirector
                     catch (Exception ex)
                     {
                         ModLogger.Warn($"CreatureCmd.Damage direct exception: {ex.Message}");
-                        creature.LoseHpInternal((decimal)amount, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered);
+                        GameHelper.LoseHpInternal(creature, (decimal)amount);
                         ModLogger.Verbose("InventoryDirector", "Applied damage fallback via creature.LoseHpInternal.");
                     }
                 }
@@ -153,7 +147,6 @@ public static class InventoryDirector
 
                 GameHelper.RefreshHealthUi(creature);
                 ModLogger.Info($"Damaged player for {amount} HP (Current: {creature.CurrentHp}/{creature.MaxHp}).");
-                OnHealthModified?.Invoke(creature.CurrentHp, creature.MaxHp);
                 return;
             }
 
@@ -178,7 +171,6 @@ public static class InventoryDirector
                 ModLogger.Verbose("InventoryDirector", $"Setting player creature Max HP to {safeAmount} (Current Max HP: {player.Creature.MaxHp})...");
                 GameHelper.SetCreatureHealthExact(player.Creature, Math.Min(player.Creature.CurrentHp, safeAmount), safeAmount);
                 ModLogger.Info($"Set player Max HP to {safeAmount} (Current: {player.Creature.CurrentHp}/{player.Creature.MaxHp}).");
-                OnHealthModified?.Invoke(player.Creature.CurrentHp, player.Creature.MaxHp);
             }
             else
             {

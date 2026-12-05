@@ -13,51 +13,37 @@ namespace AIOTweaks.Cheats;
 /// </summary>
 public static class CombatDirector
 {
-    public static event Action<bool>? OnGodModeToggled;
-    public static event Action<bool>? OnInfiniteEnergyToggled;
-    public static event Action<bool>? OnOneHitKillToggled;
-
     public static void ToggleGodMode()
     {
-        bool currentState = RuntimeStateManager.GodModeEnabled || ConfigManager.Current.CombatSandbox.GodMode;
+        bool currentState = RuntimeStateManager.GodModeEnabled;
         bool newState = !currentState;
         RuntimeStateManager.GodModeEnabled = newState;
-        ConfigManager.Current.CombatSandbox.GodMode = newState;
         ConfigManager.SaveConfig();
 
-        RuntimeStateManager.SetCheatFlag("GodMode", newState);
         ModLogger.Verbose("CombatDirector", $"ToggleGodMode: {currentState} -> {newState}");
         ModLogger.Info($"God Mode: {(newState ? "ENABLED" : "DISABLED")}");
-
-        OnGodModeToggled?.Invoke(newState);
     }
 
     public static void ToggleInfiniteEnergy()
     {
-        bool currentState = RuntimeStateManager.InfiniteEnergyEnabled || ConfigManager.Current.CombatSandbox.InfiniteEnergy;
+        bool currentState = RuntimeStateManager.InfiniteEnergyEnabled;
         bool newState = !currentState;
         RuntimeStateManager.InfiniteEnergyEnabled = newState;
-        ConfigManager.Current.CombatSandbox.InfiniteEnergy = newState;
         ConfigManager.SaveConfig();
 
-        RuntimeStateManager.SetCheatFlag("InfiniteEnergy", newState);
         ModLogger.Verbose("CombatDirector", $"ToggleInfiniteEnergy: {currentState} -> {newState}");
         ModLogger.Info($"Infinite Energy: {(newState ? "ENABLED" : "DISABLED")}");
-        OnInfiniteEnergyToggled?.Invoke(newState);
     }
 
     public static void ToggleOneHitKill()
     {
-        bool currentState = RuntimeStateManager.OneHitKillEnabled || ConfigManager.Current.CombatSandbox.OneHitKill;
+        bool currentState = RuntimeStateManager.OneHitKillEnabled;
         bool newState = !currentState;
         RuntimeStateManager.OneHitKillEnabled = newState;
-        ConfigManager.Current.CombatSandbox.OneHitKill = newState;
         ConfigManager.SaveConfig();
 
-        RuntimeStateManager.SetCheatFlag("OneHitKill", newState);
         ModLogger.Verbose("CombatDirector", $"ToggleOneHitKill: {currentState} -> {newState}");
         ModLogger.Info($"One Hit Kill: {(newState ? "ENABLED" : "DISABLED")}");
-        OnOneHitKillToggled?.Invoke(newState);
     }
 
     public static void KillAllEnemies()

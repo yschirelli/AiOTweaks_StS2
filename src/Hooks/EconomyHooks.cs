@@ -46,6 +46,10 @@ public static class EconomyHooks
     [HarmonyPatch(typeof(Player), "PopulateStartingInventory")]
     public static class PlayerStartingInventoryPatch
     {
+        private static readonly MethodInfo? SetMaxPotionCountMethod = typeof(Player).GetMethod(
+            "SetMaxPotionCountInternal",
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
         [HarmonyPostfix]
         public static void Postfix(Player __instance)
         {
@@ -77,10 +81,9 @@ public static class EconomyHooks
                 if (customPotionSlots > 0 && customPotionSlots != 3)
                 {
                     int oldMaxPotionCount = __instance.MaxPotionCount;
-                    var method = typeof(Player).GetMethod("SetMaxPotionCountInternal", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                    if (method != null)
+                    if (SetMaxPotionCountMethod != null)
                     {
-                        method.Invoke(__instance, new object[] { customPotionSlots });
+                        SetMaxPotionCountMethod.Invoke(__instance, new object[] { customPotionSlots });
                     }
                     else
                     {

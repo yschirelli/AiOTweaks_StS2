@@ -178,5 +178,110 @@ Run("TextFormatting: ResolveDynamicVariables handles plurals, icons, and vars", 
     AssertEqual("Deal 12 damage, draw 1 card, gain 2 [img=18x18]res://images/packed/sprite_fonts/colorless_energy_icon.png[/img].", resolved);
 });
 
+Run("PreRunTweaksConfig: default is non-custom and every tweak flips IsCustomRun", () =>
+{
+    var defaults = new PreRunTweaksConfig();
+    AssertTrue(!defaults.IsMapTweakModified(), "Defaults should not mark map tweaks modified");
+    AssertTrue(!defaults.IsCustomRun(), "Defaults should not mark run as custom");
+
+    var mutations = new Action<PreRunTweaksConfig>[]
+    {
+        c => c.CustomSeed = "SEED123",
+        c => c.MapRoomCount = 20,
+        c => c.FreeMapNavigation = true,
+        c => c.EndlessMode.Enabled = true,
+        c => c.MapNodeDistribution.EliteWeightMultiplier = 2.0f,
+        c => c.MapNodeDistribution.ShopWeightMultiplier = 0.5f,
+        c => c.MapNodeDistribution.EventWeightMultiplier = 1.5f,
+        c => c.MapNodeDistribution.RestSiteWeightMultiplier = 1.5f,
+        c => c.MapNodeDistribution.CombatWeightMultiplier = 1.5f,
+        c => c.MapNodeDistribution.TreasureRoomMultiplier = 2.0f,
+        c => c.GoldRewardMultiplier = 1.5f,
+        c => c.ShopDiscountMultiplier = 0.5f,
+        c => c.CardRewardCount = 5,
+        c => c.StartingGoldBonus = 100,
+        c => c.StartingMaxHpBonus = 10,
+        c => c.PlayerDamageMultiplier = 2.0f,
+        c => c.PlayerDefendMultiplier = 2.0f,
+        c => c.MaxEnergy = 4,
+        c => c.EnemyHealthMultiplier = 2.0f,
+        c => c.EnemyDamageMultiplier = 2.0f,
+        c => c.EnemyDefendMultiplier = 2.0f,
+        c => c.PotionSlots = 5,
+        c => c.AllowMultipleRelics = true
+    };
+
+    for (int i = 0; i < mutations.Length; i++)
+    {
+        var cfg = new PreRunTweaksConfig();
+        mutations[i](cfg);
+        AssertTrue(cfg.IsCustomRun(), $"Mutation #{i} should mark run as custom");
+    }
+});
+
+Run("PreRunTweaksConfig: Clone deep-copies all fields without sharing nested objects", () =>
+{
+    var original = new PreRunTweaksConfig
+    {
+        CustomSeed = "ABC",
+        BypassTutorialAndDiscoveryLocks = false,
+        GoldRewardMultiplier = 2.5f,
+        ShopDiscountMultiplier = 0.5f,
+        CardRewardCount = 5,
+        StartingGoldBonus = 150,
+        StartingMaxHpBonus = 20,
+        ForceNeowBonus = false,
+        MapRoomCount = 30,
+        PlayerDamageMultiplier = 1.5f,
+        PlayerDefendMultiplier = 1.25f,
+        MaxEnergy = 4,
+        EnemyHealthMultiplier = 3.0f,
+        EnemyDamageMultiplier = 2.0f,
+        EnemyDefendMultiplier = 1.5f,
+        AllowMultipleRelics = true,
+        PotionSlots = 5,
+        FreeMapNavigation = true,
+        EndlessMode = new EndlessModeConfig { Enabled = true, EnemyScalingMultiplier = 2.5f },
+        MapNodeDistribution = new MapNodeDistributionConfig
+        {
+            EliteWeightMultiplier = 2.0f,
+            ShopWeightMultiplier = 1.5f,
+            EventWeightMultiplier = 0.5f,
+            RestSiteWeightMultiplier = 1.2f,
+            CombatWeightMultiplier = 0.8f,
+            TreasureRoomMultiplier = 3.0f
+        }
+    };
+
+    var clone = original.Clone();
+    AssertEqual("ABC", clone.CustomSeed);
+    AssertEqual(false, clone.BypassTutorialAndDiscoveryLocks);
+    AssertEqual(2.5f, clone.GoldRewardMultiplier);
+    AssertEqual(0.5f, clone.ShopDiscountMultiplier);
+    AssertEqual(5, clone.CardRewardCount);
+    AssertEqual(150, clone.StartingGoldBonus);
+    AssertEqual(20, clone.StartingMaxHpBonus);
+    AssertEqual(false, clone.ForceNeowBonus);
+    AssertEqual(30, clone.MapRoomCount);
+    AssertEqual(1.5f, clone.PlayerDamageMultiplier);
+    AssertEqual(1.25f, clone.PlayerDefendMultiplier);
+    AssertEqual(4, clone.MaxEnergy);
+    AssertEqual(3.0f, clone.EnemyHealthMultiplier);
+    AssertEqual(2.0f, clone.EnemyDamageMultiplier);
+    AssertEqual(1.5f, clone.EnemyDefendMultiplier);
+    AssertEqual(true, clone.AllowMultipleRelics);
+    AssertEqual(5, clone.PotionSlots);
+    AssertEqual(true, clone.FreeMapNavigation);
+    AssertEqual(true, clone.EndlessMode.Enabled);
+    AssertEqual(2.5f, clone.EndlessMode.EnemyScalingMultiplier);
+    AssertEqual(2.0f, clone.MapNodeDistribution.EliteWeightMultiplier);
+    AssertEqual(3.0f, clone.MapNodeDistribution.TreasureRoomMultiplier);
+
+    clone.EndlessMode.Enabled = false;
+    clone.MapNodeDistribution.TreasureRoomMultiplier = 1.0f;
+    AssertEqual(true, original.EndlessMode.Enabled);
+    AssertEqual(3.0f, original.MapNodeDistribution.TreasureRoomMultiplier);
+});
+
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

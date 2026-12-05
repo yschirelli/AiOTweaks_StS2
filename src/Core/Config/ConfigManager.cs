@@ -25,8 +25,6 @@ public static class ConfigManager
 
     public static ModConfig Current { get; private set; } = new();
 
-    public static event Action<ModConfig>? OnConfigChanged;
-
     public static PreRunTweaksConfig GetEffectivePreRunTweaks() => RunTweaksSaveManager.GetEffectivePreRunTweaks();
 
     public static string GetConfigFilePath()
@@ -60,6 +58,17 @@ public static class ConfigManager
         }
     }
 
+    private static void ApplyDefaultLogSettings()
+    {
+#if DEBUG
+        ModLogger.MinimumLevel = LogLevel.Debug;
+        ModLogger.FileLoggingEnabled = true;
+#else
+        ModLogger.MinimumLevel = LogLevel.Info;
+        ModLogger.FileLoggingEnabled = false;
+#endif
+    }
+
     public static void LoadConfig()
     {
         string primaryPath = GetConfigFilePath();
@@ -76,15 +85,8 @@ public static class ConfigManager
                 {
                     Current = loaded;
                     EnsureHotkeyFailsafes();
-#if DEBUG
-                    ModLogger.MinimumLevel = LogLevel.Debug;
-                    ModLogger.FileLoggingEnabled = true;
-#else
-                    ModLogger.MinimumLevel = LogLevel.Info;
-                    ModLogger.FileLoggingEnabled = false;
-#endif
+                    ApplyDefaultLogSettings();
                     ModLogger.Info($"Loaded configuration successfully from root directory: {primaryPath} (MinimumLevel={ModLogger.MinimumLevel})");
-                    OnConfigChanged?.Invoke(Current);
                     return;
                 }
             }
@@ -112,13 +114,7 @@ public static class ConfigManager
                         {
                             Current = loaded;
                             EnsureHotkeyFailsafes();
-#if DEBUG
-                            ModLogger.MinimumLevel = LogLevel.Debug;
-                            ModLogger.FileLoggingEnabled = true;
-#else
-                            ModLogger.MinimumLevel = LogLevel.Info;
-                            ModLogger.FileLoggingEnabled = false;
-#endif
+                            ApplyDefaultLogSettings();
                             ModLogger.Info($"Loaded configuration from fallback source: {fallbackPath}. Migrating/saving to root directory: {primaryPath}");
                             SaveConfig();
                             return;
@@ -134,13 +130,7 @@ public static class ConfigManager
             ModLogger.Warn($"Configuration file not found. Generating default configuration at root directory: {primaryPath}");
             Current = new ModConfig();
             EnsureHotkeyFailsafes();
-#if DEBUG
-            ModLogger.MinimumLevel = LogLevel.Debug;
-            ModLogger.FileLoggingEnabled = true;
-#else
-            ModLogger.MinimumLevel = LogLevel.Info;
-            ModLogger.FileLoggingEnabled = false;
-#endif
+            ApplyDefaultLogSettings();
             SaveConfig();
         }
         catch (Exception ex)
@@ -148,14 +138,7 @@ public static class ConfigManager
             ModLogger.Error($"Failed to parse configuration file at {primaryPath}. Reverting to safe defaults.", ex);
             Current = new ModConfig();
             EnsureHotkeyFailsafes();
-#if DEBUG
-            ModLogger.MinimumLevel = LogLevel.Debug;
-            ModLogger.FileLoggingEnabled = true;
-#else
-            ModLogger.MinimumLevel = LogLevel.Info;
-            ModLogger.FileLoggingEnabled = false;
-#endif
-            OnConfigChanged?.Invoke(Current);
+            ApplyDefaultLogSettings();
         }
     }
 
@@ -173,9 +156,10 @@ public static class ConfigManager
             }
 
             string json = JsonSerializer.Serialize(Current, JsonOptions);
-            File.WriteAllText(path, json);
+            string tmpPath = path + ".tmp";
+            File.WriteAllText(tmpPath, json);
+            File.Move(tmpPath, path, overwrite: true);
             ModLogger.Info($"Saved configuration ({json.Length} bytes) to root directory: {path}");
-            OnConfigChanged?.Invoke(Current);
         }
         catch (Exception ex)
         {

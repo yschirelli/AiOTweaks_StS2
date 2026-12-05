@@ -18,8 +18,6 @@ namespace AIOTweaks.Cheats;
 /// </summary>
 public static class StatusDirector
 {
-    public static event Action<Creature, string, int>? OnStatusApplied;
-    public static event Action<Creature, string>? OnStatusRemoved;
     public static event Action? OnStatusesChanged;
 
     /// <summary>
@@ -62,7 +60,6 @@ public static class StatusDirector
             {
                 ModLogger.Verbose("StatusDirector", $"Dispatching DevConsole command 'power {powerId} {amount}'");
                 GameHelper.ExecuteConsoleCommand($"power {powerId} {amount}");
-                OnStatusApplied?.Invoke(target, powerId, amount);
                 OnStatusesChanged?.Invoke();
                 return true;
             }
@@ -163,7 +160,6 @@ public static class StatusDirector
         }
 
         ModLogger.Info($"Applied {amount}x status '{displayName}' to {(target.IsPlayer ? "Player" : "Enemy")}.");
-        OnStatusApplied?.Invoke(target, typeName, amount);
         OnStatusesChanged?.Invoke();
     }
 
@@ -180,7 +176,6 @@ public static class StatusDirector
         }
 
         ModLogger.Info($"Removed status '{powerName}' from {(target.IsPlayer ? "Player" : "Enemy")}.");
-        OnStatusRemoved?.Invoke(target, powerName);
         OnStatusesChanged?.Invoke();
     }
 
@@ -233,7 +228,6 @@ public static class StatusDirector
             }
 
             ModLogger.Info($"Cleared all statuses from {(target.IsPlayer ? "Player" : "Enemy")}.");
-            OnStatusRemoved?.Invoke(target, "all");
             OnStatusesChanged?.Invoke();
             return true;
         }

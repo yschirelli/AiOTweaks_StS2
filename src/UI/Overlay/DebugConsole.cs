@@ -64,7 +64,7 @@ public partial class DebugConsole : CanvasLayer
         if (_bossRescueCheckTimer >= 0.25)
         {
             _bossRescueCheckTimer = 0;
-            RunTweaksSaveManager.RescueBossRoomProceed();
+            MapGenerationHooks.RescueBossRoomProceed();
         }
     }
 
@@ -380,21 +380,21 @@ public partial class DebugConsole : CanvasLayer
 
     private void UpdateStatusButtons()
     {
-        bool godMode = RuntimeStateManager.GodModeEnabled || ConfigManager.Current.CombatSandbox.GodMode;
+        bool godMode = RuntimeStateManager.GodModeEnabled;
         if (_godModeBtn != null)
         {
             _godModeBtn.Text = $"God Mode: {(godMode ? "ON" : "OFF")}";
             _godModeBtn.Modulate = godMode ? new Color(0.2f, 1f, 0.4f) : Colors.White;
         }
 
-        bool infEnergy = RuntimeStateManager.InfiniteEnergyEnabled || ConfigManager.Current.CombatSandbox.InfiniteEnergy;
+        bool infEnergy = RuntimeStateManager.InfiniteEnergyEnabled;
         if (_infEnergyBtn != null)
         {
             _infEnergyBtn.Text = $"Inf Energy: {(infEnergy ? "ON" : "OFF")}";
             _infEnergyBtn.Modulate = infEnergy ? new Color(0.2f, 1f, 0.4f) : Colors.White;
         }
 
-        bool oneHit = RuntimeStateManager.OneHitKillEnabled || ConfigManager.Current.CombatSandbox.OneHitKill;
+        bool oneHit = RuntimeStateManager.OneHitKillEnabled;
         if (_oneHitKillBtn != null)
         {
             _oneHitKillBtn.Text = $"1-Hit Kill: {(oneHit ? "ON" : "OFF")}";
@@ -731,14 +731,14 @@ public partial class DebugConsole : CanvasLayer
                     {
                         RunTweaksSaveManager.SetFreeMapNavigation(true);
                         GameHelper.EnsureCustomRunMode();
-                        RunTweaksSaveManager.RefreshMapNavigationState(true);
+                        MapGenerationHooks.RefreshMapNavigationState(true);
                         ConfigManager.SaveConfig();
                         LogToConsole("[color=green]Free Map Navigation ENABLED (Free Roam). Click ANY room freely on the map.[/color]");
                     }
                     else if (sub == "off" || sub == "false" || sub == "disable" || sub == "0")
                     {
                         RunTweaksSaveManager.SetFreeMapNavigation(false);
-                        RunTweaksSaveManager.RefreshMapNavigationState(false);
+                        MapGenerationHooks.RefreshMapNavigationState(false);
                         ConfigManager.SaveConfig();
                         LogToConsole("[color=yellow]Free Map Navigation DISABLED. Returned to normal path selection.[/color]");
                     }
@@ -756,7 +756,7 @@ public partial class DebugConsole : CanvasLayer
                     {
                         GameHelper.EnsureCustomRunMode();
                     }
-                    RunTweaksSaveManager.RefreshMapNavigationState(newState);
+                    MapGenerationHooks.RefreshMapNavigationState(newState);
                     ConfigManager.SaveConfig();
                     LogToConsole($"[color=cyan]Free Map Navigation toggled: {(newState ? "[color=green]ENABLED[/color]" : "[color=yellow]DISABLED[/color]")}[/color]");
                 }

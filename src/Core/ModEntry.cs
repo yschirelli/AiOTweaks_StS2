@@ -63,6 +63,8 @@ public partial class ModEntry : Node
     private Harmony? _harmony;
     private DebugConsole? _debugConsoleOverlay;
     private ModSettingsDialog? _modSettingsDialog;
+    private Callable? _sceneChangedCallable;
+    private string _lastSceneName = "";
 
     /// <summary>
     /// Static mod initializer called automatically by Slay the Spire 2's ModManager upon loading the DLL.
@@ -168,7 +170,8 @@ public partial class ModEntry : Node
 
             if (GetTree()?.Root != null)
             {
-                GetTree().Root.Connect("child_order_changed", Callable.From(OnSceneChanged));
+                _sceneChangedCallable = Callable.From(OnSceneChanged);
+                GetTree().Root.Connect("child_order_changed", _sceneChangedCallable.Value);
                 ModLogger.Verbose("ModEntry", "Connected to SceneTree.child_order_changed signal.");
             }
 
@@ -258,6 +261,9 @@ public partial class ModEntry : Node
         if (currentScene != null && GodotObject.IsInstanceValid(currentScene))
         {
             string sceneName = currentScene.Name.ToString();
+            if (sceneName == _lastSceneName) return;
+            _lastSceneName = sceneName;
+
             ModLogger.Verbose("ModEntry", $"Scene changed detected: '{sceneName}'");
             if (sceneName.Contains("MainMenu") || sceneName.Contains("Title"))
             {
@@ -286,6 +292,17 @@ public partial class ModEntry : Node
             try
             {
                 LocManager.Instance?.UnsubscribeToLocaleChange(RegisterLocalizationStrings);
+            }
+            catch { }
+
+            try
+            {
+                var root = GetTree()?.Root;
+                if (root != null && GodotObject.IsInstanceValid(root) && _sceneChangedCallable.HasValue
+                    && root.IsConnected("child_order_changed", _sceneChangedCallable.Value))
+                {
+                    root.Disconnect("child_order_changed", _sceneChangedCallable.Value);
+                }
             }
             catch { }
 

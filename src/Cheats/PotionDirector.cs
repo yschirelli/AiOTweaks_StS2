@@ -17,8 +17,6 @@ namespace AIOTweaks.Cheats;
 /// </summary>
 public static class PotionDirector
 {
-    public static event Action<string>? OnPotionAdded;
-    public static event Action<string>? OnPotionRemoved;
     public static event Action? OnPotionsChanged;
     public static event Action<int>? OnPotionSlotsChanged;
 
@@ -81,7 +79,6 @@ public static class PotionDirector
 
             ModLogger.Verbose("PotionDirector", $"Dispatching DevConsole command 'potion {potionId}'");
             GameHelper.ExecuteConsoleCommand($"potion {potionId}");
-            OnPotionAdded?.Invoke(potionId);
             OnPotionsChanged?.Invoke();
             return true;
         }
@@ -111,7 +108,6 @@ public static class PotionDirector
         if (player.GetPotionSlotIndex(mutable) != -1)
         {
             ModLogger.Info($"Potion '{displayName}' successfully added to player inventory.");
-            OnPotionAdded?.Invoke(typeName);
             OnPotionsChanged?.Invoke();
         }
         else
@@ -135,7 +131,6 @@ public static class PotionDirector
                 ModLogger.Verbose("PotionDirector", $"Discarding potion '{pName}' via player.DiscardPotionInternal...");
                 player.DiscardPotionInternal(potion, false);
                 ModLogger.Info($"Discarded potion '{pName}'.");
-                OnPotionRemoved?.Invoke(pName);
                 OnPotionsChanged?.Invoke();
                 return true;
             }
@@ -190,7 +185,6 @@ public static class PotionDirector
                     }
                 }
                 ModLogger.Info($"Cleared all ({potions.Count}) potions from player inventory.");
-                OnPotionRemoved?.Invoke("all");
                 OnPotionsChanged?.Invoke();
                 return true;
             }

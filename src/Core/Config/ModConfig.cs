@@ -137,6 +137,84 @@ public sealed class PreRunTweaksConfig
 
     [JsonPropertyName("mapNodeDistribution")]
     public MapNodeDistributionConfig MapNodeDistribution { get; set; } = new();
+
+    public PreRunTweaksConfig Clone()
+    {
+        return new PreRunTweaksConfig
+        {
+            CustomSeed = CustomSeed,
+            BypassTutorialAndDiscoveryLocks = BypassTutorialAndDiscoveryLocks,
+            GoldRewardMultiplier = GoldRewardMultiplier,
+            ShopDiscountMultiplier = ShopDiscountMultiplier,
+            CardRewardCount = CardRewardCount,
+            StartingGoldBonus = StartingGoldBonus,
+            StartingMaxHpBonus = StartingMaxHpBonus,
+            ForceNeowBonus = ForceNeowBonus,
+            MapRoomCount = MapRoomCount,
+            PlayerDamageMultiplier = PlayerDamageMultiplier,
+            PlayerDefendMultiplier = PlayerDefendMultiplier,
+            MaxEnergy = MaxEnergy,
+            EnemyHealthMultiplier = EnemyHealthMultiplier,
+            EnemyDamageMultiplier = EnemyDamageMultiplier,
+            EnemyDefendMultiplier = EnemyDefendMultiplier,
+            AllowMultipleRelics = AllowMultipleRelics,
+            PotionSlots = PotionSlots,
+            FreeMapNavigation = FreeMapNavigation,
+            EndlessMode = new EndlessModeConfig
+            {
+                Enabled = EndlessMode?.Enabled ?? false,
+                EnemyScalingMultiplier = EndlessMode?.EnemyScalingMultiplier ?? 2.0f
+            },
+            MapNodeDistribution = new MapNodeDistributionConfig
+            {
+                EliteWeightMultiplier = MapNodeDistribution?.EliteWeightMultiplier ?? 1.0f,
+                ShopWeightMultiplier = MapNodeDistribution?.ShopWeightMultiplier ?? 1.0f,
+                EventWeightMultiplier = MapNodeDistribution?.EventWeightMultiplier ?? 1.0f,
+                RestSiteWeightMultiplier = MapNodeDistribution?.RestSiteWeightMultiplier ?? 1.0f,
+                CombatWeightMultiplier = MapNodeDistribution?.CombatWeightMultiplier ?? 1.0f,
+                TreasureRoomMultiplier = MapNodeDistribution?.TreasureRoomMultiplier ?? 1.0f
+            }
+        };
+    }
+
+    public bool IsMapTweakModified()
+    {
+        var dist = MapNodeDistribution;
+        if (dist != null && (
+            Math.Abs(dist.EliteWeightMultiplier - 1.0f) > 0.001f ||
+            Math.Abs(dist.ShopWeightMultiplier - 1.0f) > 0.001f ||
+            Math.Abs(dist.EventWeightMultiplier - 1.0f) > 0.001f ||
+            Math.Abs(dist.RestSiteWeightMultiplier - 1.0f) > 0.001f ||
+            Math.Abs(dist.CombatWeightMultiplier - 1.0f) > 0.001f ||
+            Math.Abs(dist.TreasureRoomMultiplier - 1.0f) > 0.001f))
+        {
+            return true;
+        }
+
+        return MapRoomCount != 15 ||
+               FreeMapNavigation ||
+               (EndlessMode?.Enabled == true);
+    }
+
+    public bool IsCustomRun()
+    {
+        if (IsMapTweakModified()) return true;
+        if (!string.IsNullOrWhiteSpace(CustomSeed)) return true;
+
+        return Math.Abs(GoldRewardMultiplier - 1.0f) > 0.001f ||
+               Math.Abs(ShopDiscountMultiplier - 1.0f) > 0.001f ||
+               CardRewardCount != 3 ||
+               StartingGoldBonus != 0 ||
+               StartingMaxHpBonus != 0 ||
+               Math.Abs(PlayerDamageMultiplier - 1.0f) > 0.001f ||
+               Math.Abs(PlayerDefendMultiplier - 1.0f) > 0.001f ||
+               MaxEnergy != 3 ||
+               Math.Abs(EnemyHealthMultiplier - 1.0f) > 0.001f ||
+               Math.Abs(EnemyDamageMultiplier - 1.0f) > 0.001f ||
+               Math.Abs(EnemyDefendMultiplier - 1.0f) > 0.001f ||
+               PotionSlots != 3 ||
+               AllowMultipleRelics;
+    }
 }
 
 public sealed class EndlessModeConfig
@@ -167,13 +245,6 @@ public sealed class MapNodeDistributionConfig
 
     [JsonPropertyName("treasureRoomMultiplier")]
     public float TreasureRoomMultiplier { get; set; } = 1.0f;
-
-    [JsonIgnore]
-    public float TreasureWeightMultiplier
-    {
-        get => TreasureRoomMultiplier;
-        set => TreasureRoomMultiplier = value;
-    }
 }
 
 public sealed class CombatSandboxConfig

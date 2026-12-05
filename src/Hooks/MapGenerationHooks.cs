@@ -134,7 +134,7 @@ public static class MapGenerationHooks
                 if (!string.IsNullOrWhiteSpace(customSeed) || RunTweaksSaveManager.IsCustomRunPending())
                 {
                     GameHelper.MarkRunStateCustom(__result);
-                    ModLogger.Info($"Pre-run tweaks or custom seed active: Marked new run as Custom (Fair Mode). GameMode={__result.GameMode}, Seed={__result.Rng?.Seed}");
+                    ModLogger.Info($"Pre-run tweaks or custom seed active: Marked new run as Custom (Fair Mode). GameMode={__result.GameMode}, Seed={GameHelper.GetRunSeed(__result.Rng)}");
                 }
                 else
                 {
@@ -494,8 +494,8 @@ public static class MapGenerationHooks
                 bool isMultiplayer = state.Players.Count > 1;
                 bool isBlitz = string.Equals(state.GameMode.ToString(), "Blitz", StringComparison.OrdinalIgnoreCase);
 
-                uint loopSeed = (uint)(state.Rng.Seed ^ ((uint)loop * 0x9E3779B9u));
-                var loopRng = new MegaCrit.Sts2.Core.Random.Rng(loopSeed, $"endless_loop_{loop}");
+                uint loopSeed = (uint)((GameHelper.GetRunSeed(state.Rng) ?? 0UL) ^ ((uint)loop * 0x9E3779B9u));
+                var loopRng = GameHelper.CreateRng(loopSeed, $"endless_loop_{loop}");
 
                 foreach (var act in state.Acts)
                 {
@@ -517,7 +517,7 @@ public static class MapGenerationHooks
                 foreach (RunRngType rngType in Enum.GetValues<RunRngType>())
                 {
                     uint typeSeed = (uint)(loopSeed + (uint)StringHelper.GetDeterministicHashCode(rngType.ToString()));
-                    state.Rng.MockRng(rngType, typeSeed);
+                    GameHelper.MockRunRng(state.Rng, rngType, typeSeed);
                 }
 
                 // ALSO re-seed player RNGs so card rewards, shops, and relic offerings roll brand new items for this loop!
@@ -1093,7 +1093,7 @@ public static class MapGenerationHooks
                 int rightCol = Math.Min(col + 1, 6);
                 int row = current.coord.row + 1;
 
-                var rng = (RngField?.GetValue(__instance) as MegaCrit.Sts2.Core.Random.Rng) ?? new MegaCrit.Sts2.Core.Random.Rng(0, "generate_next_coord_fallback");
+                var rng = (RngField?.GetValue(__instance) as MegaCrit.Sts2.Core.Random.Rng) ?? GameHelper.CreateRng(0UL, "generate_next_coord_fallback");
                 var directions = new System.Collections.Generic.List<int> { -1, 0, 1 };
 
                 for (int i = directions.Count - 1; i > 0; i--)
@@ -1356,8 +1356,8 @@ public static class MapGenerationHooks
             int loop = RuntimeStateManager.CurrentEndlessLoopCount;
             if (loop > 0)
             {
-                uint loopSeed = (uint)(runState.Rng.Seed ^ ((uint)loop * 0x9E3779B9u));
-                var rng = new MegaCrit.Sts2.Core.Random.Rng(loopSeed, $"act_{runState.CurrentActIndex + 1}_loop_{loop}_map");
+                uint loopSeed = (uint)((GameHelper.GetRunSeed(runState.Rng) ?? 0UL) ^ ((uint)loop * 0x9E3779B9u));
+                var rng = GameHelper.CreateRng(loopSeed, $"act_{runState.CurrentActIndex + 1}_loop_{loop}_map");
                 __result = new StandardActMap(rng, runState.Act, runState.Players.Count > 1, replaceTreasureWithElites, runState.Act.HasSecondBoss);
                 return false;
             }
@@ -1373,7 +1373,7 @@ public static class MapGenerationHooks
                 try
                 {
                     __result = new StandardActMap(
-                        new MegaCrit.Sts2.Core.Random.Rng(runState.Rng.Seed, $"act_{runState.CurrentActIndex + 1}_map_fallback"),
+                        GameHelper.CreateRng(GameHelper.GetRunSeed(runState.Rng) ?? 0UL, $"act_{runState.CurrentActIndex + 1}_map_fallback"),
                         runState.Act,
                         runState.Players.Count > 1,
                         replaceTreasureWithElites,
@@ -1402,7 +1402,7 @@ public static class MapGenerationHooks
         [HarmonyPostfix]
         public static void Postfix(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapPoint __instance, ref bool __result)
         {
-            if (RunTweaksSaveManager.IsInCombat())
+            if (GameHelper.IsInCombat())
             {
                 __result = false;
                 return;
@@ -1430,7 +1430,7 @@ public static class MapGenerationHooks
         [HarmonyPostfix]
         public static void Postfix(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen __instance, ref bool __result)
         {
-            if (RunTweaksSaveManager.IsInCombat() || __instance.IsTraveling)
+            if (GameHelper.IsInCombat() || __instance.IsTraveling)
             {
                 __result = false;
                 return;
@@ -1471,7 +1471,7 @@ public static class MapGenerationHooks
         {
             try
             {
-                if (RunTweaksSaveManager.IsFreeMapNavigationActive() && !RunTweaksSaveManager.IsInCombat())
+                if (RunTweaksSaveManager.IsFreeMapNavigationActive() && !GameHelper.IsInCombat())
                 {
                     var dict = NMapScreenMapPointDictField?.GetValue(__instance) as System.Collections.IDictionary;
                     if (dict != null)
@@ -1502,7 +1502,7 @@ public static class MapGenerationHooks
         [HarmonyPostfix]
         public static void Postfix(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen __instance)
         {
-            if (RunTweaksSaveManager.IsFreeMapNavigationActive() && !RunTweaksSaveManager.IsInCombat())
+            if (RunTweaksSaveManager.IsFreeMapNavigationActive() && !GameHelper.IsInCombat())
             {
                 __instance.RefreshAllPointVisuals();
             }
@@ -1518,7 +1518,7 @@ public static class MapGenerationHooks
         [HarmonyPrefix]
         public static bool Prefix()
         {
-            if (RunTweaksSaveManager.IsInCombat())
+            if (GameHelper.IsInCombat())
             {
                 ModLogger.Warn("Blocked map point selection because player is currently in combat!");
                 return false;
@@ -1536,7 +1536,7 @@ public static class MapGenerationHooks
         [HarmonyPrefix]
         public static bool Prefix(GameAction action)
         {
-            if (action.ActionType == GameActionType.NonCombat && RunTweaksSaveManager.IsInCombat())
+            if (action.ActionType == GameActionType.NonCombat && GameHelper.IsInCombat())
             {
                 ModLogger.Warn($"ActionQueueSynchronizer: Blocked NonCombat action {action.GetType().Name} while in combat to prevent action queue deadlock!");
                 action.Cancel();
@@ -1801,7 +1801,7 @@ public static class MapGenerationHooks
         private static readonly MethodInfo DrawPathsMethod = AccessTools.Method(typeof(NMapScreen), "DrawPaths");
         private static readonly MethodInfo InitMapVotesMethod = AccessTools.Method(typeof(NMapScreen), "InitMapVotes");
         private static readonly MethodInfo RefreshAllMapPointVotesMethod = AccessTools.Method(typeof(NMapScreen), "RefreshAllMapPointVotes");
-        private static readonly MethodInfo RecalculateTravelabilityMethod = RunTweaksSaveManager.RecalculateTravelabilityMethod!;
+        private static readonly MethodInfo RecalculateTravelabilityMethod = MapGenerationHooks.RecalculateTravelabilityMethod!;
         private static readonly MethodInfo RefreshAllPointVisualsMethod = AccessTools.Method(typeof(NMapScreen), "RefreshAllPointVisuals");
 
         private static readonly MethodInfo? BossCreate4Arg = typeof(NBossMapPoint).GetMethod(
@@ -1894,8 +1894,8 @@ public static class MapGenerationHooks
                 int columnCount = map.GetColumnCount();
                 float num = (map.SecondBossMapPoint != null) ? 0.9f : 1f;
 
-                ulong seed = runState.Rng.Seed;
-                Rng rng = new Rng(seed, $"map_jitter_{runState.CurrentActIndex}");
+                ulong seed = GameHelper.GetRunSeed(runState.Rng) ?? 0UL;
+                Rng rng = GameHelper.CreateRng(seed, $"map_jitter_{runState.CurrentActIndex}");
 
                 float distX = 1050f / (float)columnCount;
                 float distY;
@@ -2473,6 +2473,163 @@ public static class MapGenerationHooks
         }
     }
 
+    private static readonly PropertyInfo? EventModelRngProp = typeof(EventModel).GetProperty("Rng", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+    private static readonly FieldInfo? LastTransitioningActIndexField = AccessTools.Field(typeof(ActChangeSynchronizer), "_lastTransitioningActIndex");
+    private static readonly FieldInfo? RewardsDisableProceedField = AccessTools.Field(typeof(NRewardsScreen), "_disableProceedForever");
+    private static readonly FieldInfo? RewardsProceedButtonField = AccessTools.Field(typeof(NRewardsScreen), "_proceedButton");
+    public static readonly MethodInfo? RecalculateTravelabilityMethod = AccessTools.Method(typeof(NMapScreen), "RecalculateTravelability");
+    private static readonly Callable BossProceedCallable = Callable.From<NButton>(OnRescuedBossProceedClicked);
+
+    private static void OnRescuedBossProceedClicked(NButton btn)
+    {
+        try
+        {
+            btn.Disable();
+            ModLogger.Info("Rescued Boss Room Proceed Button clicked! Initiating act transition.");
+            if (RunManager.Instance?.ActChangeSynchronizer != null)
+            {
+                LastTransitioningActIndexField?.SetValue(RunManager.Instance.ActChangeSynchronizer, -1);
+                RunManager.Instance.ActChangeSynchronizer.SetLocalPlayerReady();
+            }
+            else if (RunManager.Instance != null)
+            {
+                TaskHelper.RunSafely(RunManager.Instance.EnterNextAct());
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error("Error handling Boss Proceed button click", ex);
+        }
+    }
+
+    public static void HideCombatRoomProceedButton()
+    {
+        try
+        {
+            var combatRoom = NCombatRoom.Instance;
+            if (combatRoom != null && GodotObject.IsInstanceValid(combatRoom) && combatRoom.Mode != CombatRoomMode.VisualOnly)
+            {
+                var proceedBtn = combatRoom.ProceedButton;
+                if (proceedBtn != null && GodotObject.IsInstanceValid(proceedBtn) && proceedBtn.Visible)
+                {
+                    proceedBtn.Visible = false;
+                    proceedBtn.Disable();
+                }
+            }
+        }
+        catch { }
+    }
+
+    public static void RescueBossRoomProceed()
+    {
+        try
+        {
+            var runManager = RunManager.Instance;
+            var runState = runManager?.DebugOnlyGetState();
+            if (runManager == null || runState == null) return;
+
+            var currentRoom = runState.CurrentRoom;
+            if (currentRoom == null || currentRoom.RoomType != RoomType.Boss) return;
+
+            if (currentRoom is CombatRoom combatRoomData && !combatRoomData.IsPreFinished)
+            {
+                HideCombatRoomProceedButton();
+                return;
+            }
+
+            if (GameHelper.IsInCombat())
+            {
+                HideCombatRoomProceedButton();
+                return;
+            }
+
+            var combatRoomCheck = NCombatRoom.Instance;
+            if (combatRoomCheck != null && GodotObject.IsInstanceValid(combatRoomCheck) && combatRoomCheck.Mode == CombatRoomMode.ActiveCombat)
+            {
+                HideCombatRoomProceedButton();
+                return;
+            }
+
+            if (runManager.ActChangeSynchronizer != null && LastTransitioningActIndexField != null)
+            {
+                int lastAct = (int)(LastTransitioningActIndexField.GetValue(runManager.ActChangeSynchronizer) ?? -1);
+                if (lastAct >= runState.CurrentActIndex)
+                {
+                    LastTransitioningActIndexField.SetValue(runManager.ActChangeSynchronizer, -1);
+                    ModLogger.Info($"RescueBossRoomProceed: Reset _lastTransitioningActIndex from {lastAct} to -1.");
+                }
+            }
+
+            var rewardsScreen = NOverlayStack.Instance?.Peek() as NRewardsScreen;
+            if (rewardsScreen != null && GodotObject.IsInstanceValid(rewardsScreen))
+            {
+                var proceedBtn = RewardsProceedButtonField?.GetValue(rewardsScreen) as NProceedButton;
+
+                if (proceedBtn != null && GodotObject.IsInstanceValid(proceedBtn))
+                {
+                    bool isForeverDisabled = (bool)(RewardsDisableProceedField?.GetValue(rewardsScreen) ?? false);
+                    if (isForeverDisabled || !proceedBtn.IsEnabled)
+                    {
+                        RewardsDisableProceedField?.SetValue(rewardsScreen, false);
+                        proceedBtn.Visible = true;
+                        proceedBtn.UpdateText(NProceedButton.ProceedLoc);
+                        proceedBtn.Enable();
+                        proceedBtn.SetPulseState(true);
+                    }
+                }
+                return;
+            }
+
+            var combatRoom = NCombatRoom.Instance;
+            if (combatRoom != null && GodotObject.IsInstanceValid(combatRoom))
+            {
+                var proceedBtn = combatRoom.ProceedButton;
+                if (proceedBtn != null && GodotObject.IsInstanceValid(proceedBtn))
+                {
+                    if (!proceedBtn.Visible || !proceedBtn.IsEnabled)
+                    {
+                        proceedBtn.Visible = true;
+                        proceedBtn.UpdateText(NProceedButton.ProceedLoc);
+                        proceedBtn.Enable();
+                        proceedBtn.SetPulseState(true);
+
+                        if (!proceedBtn.IsConnected(NClickableControl.SignalName.Released, BossProceedCallable))
+                        {
+                            proceedBtn.Connect(NClickableControl.SignalName.Released, BossProceedCallable);
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error("Error in RescueBossRoomProceed", ex);
+        }
+    }
+
+    public static void RefreshMapNavigationState(bool isFreeRoam)
+    {
+        try
+        {
+            if (GameHelper.IsInCombat()) return;
+            var screen = NMapScreen.Instance;
+            if (screen != null && GodotObject.IsInstanceValid(screen))
+            {
+                screen.IsTraveling = false;
+                if (!isFreeRoam)
+                {
+                    RecalculateTravelabilityMethod?.Invoke(screen, null);
+                }
+                screen.RefreshAllPointVisuals();
+                ModLogger.Info($"MapGenerationHooks: Refreshed map navigation state (isFreeRoam={isFreeRoam})");
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error("Error refreshing map navigation state", ex);
+        }
+    }
+
     private static readonly Dictionary<string, int> _eventVisitCounts = new();
 
     public static void ResetEventVisitCounts()
@@ -2507,7 +2664,7 @@ public static class MapGenerationHooks
                 return;
             }
 
-            uint baseSeed = (uint)eventModel.Owner.RunState.Rng.Seed;
+            uint baseSeed = (uint)(GameHelper.GetRunSeed(eventModel.Owner.RunState.Rng) ?? 0UL);
             uint eventHash = (uint)StringHelper.GetDeterministicHashCode(eventId);
 
             uint seed = (uint)(baseSeed + (uint)slot + eventHash);
@@ -2525,9 +2682,8 @@ public static class MapGenerationHooks
                 seed ^= ((uint)floor * 0xD1B54A32u);
             }
 
-            var newRng = new MegaCrit.Sts2.Core.Random.Rng(seed, $"{eventId}_loop{loop}_v{visitCount}");
-            var rngProp = typeof(EventModel).GetProperty("Rng", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-            rngProp?.GetSetMethod(true)?.Invoke(eventModel, new object[] { newRng });
+            var newRng = GameHelper.CreateRng(seed, $"{eventId}_loop{loop}_v{visitCount}");
+            EventModelRngProp?.GetSetMethod(true)?.Invoke(eventModel, new object[] { newRng });
 
             ModLogger.Info($"MapGenerationHooks: Re-seeded {eventId} for Loop #{loop}, Visit #{visitCount}, Floor #{floor} -> Seed: {seed}");
         }
@@ -2782,7 +2938,7 @@ public static class MapGenerationHooks
             {
                 if (__instance.Mode == CombatRoomMode.FinishedCombat)
                 {
-                    RunTweaksSaveManager.RescueBossRoomProceed();
+                    RescueBossRoomProceed();
                 }
                 else if (__instance.Mode != CombatRoomMode.VisualOnly)
                 {
@@ -2813,7 +2969,7 @@ public static class MapGenerationHooks
         {
             try
             {
-                RunTweaksSaveManager.RescueBossRoomProceed();
+                RescueBossRoomProceed();
             }
             catch (Exception ex)
             {

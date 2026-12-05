@@ -18,8 +18,6 @@ namespace AIOTweaks.Cheats;
 /// </summary>
 public static class CardDirector
 {
-    public static event Action<string, bool>? OnCardAdded;
-    public static event Action<string>? OnCardRemoved;
     public static event Action? OnDeckChanged;
 
     private static bool CardMatchesId(CardModel? card, string cardId)
@@ -206,8 +204,6 @@ public static class CardDirector
                         }
                     }
 
-                    string resolvedId = canonical.GetType().Name;
-                    OnCardAdded?.Invoke(resolvedId, upgraded);
                     OnDeckChanged?.Invoke();
                     return true;
                 }
@@ -218,7 +214,6 @@ public static class CardDirector
             GameHelper.ExecuteConsoleCommand(cmd);
 
             ModLogger.Info($"Card '{cardId}' (Upgraded: {upgraded}) dispatched via DevConsole fallback.");
-            OnCardAdded?.Invoke(cardId, upgraded);
             OnDeckChanged?.Invoke();
             return true;
         }
@@ -406,7 +401,6 @@ public static class CardDirector
             if (removed)
             {
                 ModLogger.Info($"Card '{cardTypeName}' successfully removed from player deck and combat piles.");
-                OnCardRemoved?.Invoke(cardTypeName);
                 OnDeckChanged?.Invoke();
                 return true;
             }

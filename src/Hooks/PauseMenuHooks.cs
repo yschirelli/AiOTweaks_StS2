@@ -31,6 +31,20 @@ public static class PauseMenuHooks
     public static bool IsSavingAndQuitting { get; private set; }
 
     private static bool _isCleaningDeadRun = false;
+    private static int _lastCheckedDeadRunProfile = -1;
+
+    private static readonly FieldInfo?[] PauseButtonFields =
+    [
+        typeof(NPauseMenu).GetField("_resumeButton", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public),
+        typeof(NPauseMenu).GetField("_settingsButton", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public),
+        typeof(NPauseMenu).GetField("_compendiumButton", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public),
+        typeof(NPauseMenu).GetField("_giveUpButton", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public),
+        typeof(NPauseMenu).GetField("_disconnectButton", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public),
+        typeof(NPauseMenu).GetField("_saveAndQuitButton", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public),
+        typeof(NPauseMenu).GetField("_backButton", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public),
+    ];
+
+    public static void ResetDeadRunCheckCache() => _lastCheckedDeadRunProfile = -1;
 
     /// <summary>
     /// Harmony prefix patch on NPauseMenu.CloseToMenu.
@@ -96,6 +110,7 @@ public static class PauseMenuHooks
 
                 if (NGame.Instance != null)
                 {
+                    ResetDeadRunCheckCache();
                     await NGame.Instance.ReturnToMainMenu();
                     ModLogger.Info("[PauseMenuHooks] Successfully returned to main menu after dead run cleanup.");
                 }
@@ -146,6 +161,7 @@ public static class PauseMenuHooks
                 ModLogger.Info("[PauseMenuHooks] Returning to main menu...");
                 if (NGame.Instance != null)
                 {
+                    ResetDeadRunCheckCache();
                     await NGame.Instance.ReturnToMainMenu();
                     ModLogger.Info("[PauseMenuHooks] Successfully returned to main menu.");
                 }
@@ -165,6 +181,7 @@ public static class PauseMenuHooks
             IsSavingAndQuitting = false;
             if (NGame.Instance != null)
             {
+                ResetDeadRunCheckCache();
                 await NGame.Instance.ReturnToMainMenu();
             }
         }
@@ -175,20 +192,8 @@ public static class PauseMenuHooks
         if (menu == null) return;
         try
         {
-            string[] buttonFields =
-            [
-                "_resumeButton",
-                "_settingsButton",
-                "_compendiumButton",
-                "_giveUpButton",
-                "_disconnectButton",
-                "_saveAndQuitButton",
-                "_backButton"
-            ];
-
-            foreach (var fieldName in buttonFields)
+            foreach (var field in PauseButtonFields)
             {
-                var field = typeof(NPauseMenu).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
                 if (field?.GetValue(menu) is NButton btn)
                 {
                     btn.Disable();
@@ -217,8 +222,13 @@ public static class PauseMenuHooks
                 int profileId = SaveManager.Instance.IsProfileInitialized ? SaveManager.Instance.CurrentProfileId : -1;
                 ModLogger.Info($"[PauseMenuHooks] NMainMenu.RefreshButtons: Profile={profileId}, HasRunSave={hasRunSave}");
 
-                if (hasRunSave && !_isCleaningDeadRun)
+                if (!hasRunSave)
                 {
+                    _lastCheckedDeadRunProfile = -1;
+                }
+                else if (!_isCleaningDeadRun && _lastCheckedDeadRunProfile != profileId)
+                {
+                    _lastCheckedDeadRunProfile = profileId;
                     var readResult = SaveManager.Instance.LoadRunSave();
                     if (readResult?.Success == true && readResult.SaveData?.Players != null && readResult.SaveData.Players.Count > 0)
                     {

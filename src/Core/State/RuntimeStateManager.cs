@@ -12,11 +12,36 @@ public static class RuntimeStateManager
 {
     private static readonly object LockObject = new();
 
-    public static bool GodModeEnabled { get; set; } = false;
-    public static bool InfiniteEnergyEnabled { get; set; } = false;
-    public static bool OneHitKillEnabled { get; set; } = false;
-    public static bool InfinitePotionsEnabled { get; set; } = false;
-    public static bool NoCardExhaustEnabled { get; set; } = false;
+    public static bool GodModeEnabled
+    {
+        get => ConfigManager.Current.CombatSandbox.GodMode;
+        set => ConfigManager.Current.CombatSandbox.GodMode = value;
+    }
+
+    public static bool InfiniteEnergyEnabled
+    {
+        get => ConfigManager.Current.CombatSandbox.InfiniteEnergy;
+        set => ConfigManager.Current.CombatSandbox.InfiniteEnergy = value;
+    }
+
+    public static bool OneHitKillEnabled
+    {
+        get => ConfigManager.Current.CombatSandbox.OneHitKill;
+        set => ConfigManager.Current.CombatSandbox.OneHitKill = value;
+    }
+
+    public static bool InfinitePotionsEnabled
+    {
+        get => ConfigManager.Current.CombatSandbox.InfinitePotions;
+        set => ConfigManager.Current.CombatSandbox.InfinitePotions = value;
+    }
+
+    public static bool NoCardExhaustEnabled
+    {
+        get => ConfigManager.Current.CombatSandbox.NoCardExhaust;
+        set => ConfigManager.Current.CombatSandbox.NoCardExhaust = value;
+    }
+
     public static bool FreeMapNavigationEnabled { get; set; } = false;
 
     public static int CurrentEndlessLoopCount { get; set; } = 0;
@@ -26,48 +51,7 @@ public static class RuntimeStateManager
     public static int? OverrideBonusEnergy { get; set; } = null;
     public static int? OverrideCardDrawCount { get; set; } = null;
 
-    private static readonly HashSet<string> ActiveCheatFlags = new();
-
     public static event Action? OnStateReset;
-    public static event Action<string, bool>? OnCheatToggled;
-
-    public static void SetCheatFlag(string flagName, bool active)
-    {
-        lock (LockObject)
-        {
-            if (active)
-            {
-                ActiveCheatFlags.Add(flagName);
-            }
-            else
-            {
-                ActiveCheatFlags.Remove(flagName);
-            }
-        }
-
-        ModLogger.Verbose("RuntimeStateManager", $"SetCheatFlag: '{flagName}' -> {active} (Total active cheat flags: {ActiveCheatFlags.Count})");
-        ModLogger.Info($"Cheat flag '{flagName}' is now {(active ? "ENABLED" : "DISABLED")}");
-        OnCheatToggled?.Invoke(flagName, active);
-    }
-
-    public static bool IsCheatActive(string flagName)
-    {
-        lock (LockObject)
-        {
-            bool active = ActiveCheatFlags.Contains(flagName);
-            ModLogger.Verbose("RuntimeStateManager", $"IsCheatActive('{flagName}'): {active}");
-            return active;
-        }
-    }
-
-    public static IReadOnlyCollection<string> GetActiveCheatFlags()
-    {
-        lock (LockObject)
-        {
-            ModLogger.Verbose("RuntimeStateManager", $"GetActiveCheatFlags: returning {ActiveCheatFlags.Count} flags.");
-            return new List<string>(ActiveCheatFlags);
-        }
-    }
 
     public static float GetEffectivePlayerDamageMultiplier()
     {
@@ -105,8 +89,10 @@ public static class RuntimeStateManager
     public static void ResetSessionState()
     {
         ModLogger.Verbose("RuntimeStateManager", "ResetSessionState: Resetting all active cheats, overrides, and queues...");
+        bool sandboxChanged;
         lock (LockObject)
         {
+            sandboxChanged = GodModeEnabled || InfiniteEnergyEnabled || OneHitKillEnabled || InfinitePotionsEnabled || NoCardExhaustEnabled;
             GodModeEnabled = false;
             InfiniteEnergyEnabled = false;
             OneHitKillEnabled = false;
@@ -119,23 +105,11 @@ public static class RuntimeStateManager
             ForcedGoldDropAmount = null;
             OverrideBonusEnergy = null;
             OverrideCardDrawCount = null;
-
-            ActiveCheatFlags.Clear();
         }
 
-        var sandbox = ConfigManager.Current?.CombatSandbox;
-        if (sandbox != null)
+        if (sandboxChanged)
         {
-            bool changed = sandbox.GodMode || sandbox.InfiniteEnergy || sandbox.OneHitKill || sandbox.InfinitePotions || sandbox.NoCardExhaust;
-            sandbox.GodMode = false;
-            sandbox.InfiniteEnergy = false;
-            sandbox.OneHitKill = false;
-            sandbox.InfinitePotions = false;
-            sandbox.NoCardExhaust = false;
-            if (changed)
-            {
-                ConfigManager.SaveConfig();
-            }
+            ConfigManager.SaveConfig();
         }
 
         ModLogger.Info("RuntimeStateManager: Clean session reset executed. All cheats and overrides cleared.");

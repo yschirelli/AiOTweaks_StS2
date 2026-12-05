@@ -54,7 +54,7 @@ public static class RunDiagnosticLogger
                 string charName = ResolveCharacterName(runState);
 
                 string stringSeed = runState?.Rng?.StringSeed ?? "UNKNOWN";
-                string numericSeed = runState?.Rng?.Seed.ToString() ?? "0";
+                string numericSeed = GameHelper.GetRunSeed(runState?.Rng)?.ToString() ?? "0";
 
                 string timestamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss");
                 string fileName = $"aiotweaks_run_{SanitizeFileName(charName)}_{SanitizeFileName(stringSeed)}_{timestamp}.log";
@@ -211,11 +211,11 @@ public static class RunDiagnosticLogger
         sb.AppendLine("[MOD CONFIGURATION SNAPSHOT]");
         sb.AppendLine($"  - General Enabled               : {config.General.Enabled}");
         sb.AppendLine($"  - Hotkeys                       : Console={config.General.ConsoleHotkey} | Settings={config.General.GuiOverlayHotkey} | Shop={config.General.QuickOpenShopKey}");
-        sb.AppendLine($"  - God Mode                      : {config.CombatSandbox.GodMode || RuntimeStateManager.GodModeEnabled}");
-        sb.AppendLine($"  - Infinite Energy               : {config.CombatSandbox.InfiniteEnergy || RuntimeStateManager.InfiniteEnergyEnabled}");
-        sb.AppendLine($"  - One-Hit Kill                  : {config.CombatSandbox.OneHitKill || RuntimeStateManager.OneHitKillEnabled}");
-        sb.AppendLine($"  - Infinite Potions              : {config.CombatSandbox.InfinitePotions || RuntimeStateManager.InfinitePotionsEnabled}");
-        sb.AppendLine($"  - No Card Exhaust               : {config.CombatSandbox.NoCardExhaust || RuntimeStateManager.NoCardExhaustEnabled}");
+        sb.AppendLine($"  - God Mode                      : {RuntimeStateManager.GodModeEnabled}");
+        sb.AppendLine($"  - Infinite Energy               : {RuntimeStateManager.InfiniteEnergyEnabled}");
+        sb.AppendLine($"  - One-Hit Kill                  : {RuntimeStateManager.OneHitKillEnabled}");
+        sb.AppendLine($"  - Infinite Potions              : {RuntimeStateManager.InfinitePotionsEnabled}");
+        sb.AppendLine($"  - No Card Exhaust               : {RuntimeStateManager.NoCardExhaustEnabled}");
         sb.AppendLine($"  - Bonus Draw Per Turn           : {config.CombatSandbox.BonusDrawPerTurn}");
         sb.AppendLine();
 

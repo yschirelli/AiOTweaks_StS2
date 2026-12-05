@@ -17,8 +17,6 @@ namespace AIOTweaks.Cheats;
 /// </summary>
 public static class RelicDirector
 {
-    public static event Action<string>? OnRelicAdded;
-    public static event Action<string>? OnRelicRemoved;
     public static event Action? OnRelicsChanged;
 
     /// <summary>
@@ -156,7 +154,6 @@ public static class RelicDirector
         {
             await RelicCmd.Obtain(relicInstance, player, -1);
             ModLogger.Info($"Relic '{resName}' successfully obtained via RelicCmd.Obtain. (Player relics count: {player.Relics.Count})");
-            OnRelicAdded?.Invoke(resName);
             OnRelicsChanged?.Invoke();
         }
         catch (Exception ex)
@@ -172,7 +169,6 @@ public static class RelicDirector
         {
             await RelicCmd.Remove(relic);
             ModLogger.Info($"Relic '{rName}' successfully removed via RelicCmd.Remove. (Remaining: {player.Relics.Count})");
-            OnRelicRemoved?.Invoke(rName);
             OnRelicsChanged?.Invoke();
         }
         catch (Exception ex)
@@ -195,7 +191,6 @@ public static class RelicDirector
             }
         }
         ModLogger.Info("All player relics removed via RelicCmd.Remove.");
-        OnRelicRemoved?.Invoke("all");
         OnRelicsChanged?.Invoke();
     }
 }
