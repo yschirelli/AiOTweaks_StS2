@@ -99,6 +99,14 @@ When diagnosing runtime issues, combat softlocks, or mod errors reported during 
 - Provide fallback default values for all configuration keys. Hotkeys should default to unassigned (`""`) to prevent keybinding collisions except for standard defaults (`F1` for Console, `F3` for GUI).
 - Deploy only the required artifacts: `AIOTweaks.dll` and `AIOTweaks.json` into `mods/AIOTweaks/`.
 
+### UI Strings & Documentation Copy
+Applies to all player-facing UI (`ModSettingsDialog*.cs`, `ModdingScreenHooks.cs`, `AIOTweaksBaseLibConfig.cs`, `ModEntry.cs`, `GameHelper.Catalog.cs` tooltips) and user-facing documentation (`README.md`, `AIOTweaks.json`, Workshop/release notes). Does not apply to `ModLogger` output or `DebugConsole.cs`.
+- **Be concise**: Use short labels, 1-line banners/notices, and drop words already implied by the section header or control (e.g., `Hotkey`, `Multiplier`, `Amount`).
+- **Strip developer/AI artifacts**: Never expose engine internals, implementation jargon (e.g., "Godot time scale", "grab bags", "snapshot", "dynamically syncs"), `- RELEASE` build tags (show `(DEBUG)` only under `#if DEBUG`), or raw internal enums (`StackType`, unformatted `CombatOnly`).
+- **Checkboxes & tooltips**: Keep checkbox labels short with no inline parenthetical explanations; move non-obvious details into a 1-line `TooltipText` and omit tooltips on self-explanatory toggles.
+- **Internal IDs**: Keep `ID: ...` visible on Event and Encounter cards for console reference (and keep search matching IDs), but hide raw IDs from other player-facing pickers and labels.
+- **Documentation**: Write `README.md`, manifest descriptions, and release notes for players—cut filler/AI verbosity and keep developer/internal architecture details out of player-facing sections.
+
 ---
 
 ## Project Structure
