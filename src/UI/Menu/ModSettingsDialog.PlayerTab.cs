@@ -109,7 +109,8 @@ public partial class ModSettingsDialog : CanvasLayer
         shopRow.AddThemeConstantOverride("separation", 10);
         var openShopBtn = new Button
         {
-            Text = " Open Shop ",
+            Text = "Open Shop",
+            Icon = ModIcons.Get("shop", new Color(1f, 0.82f, 0.35f)),
             CustomMinimumSize = new Vector2(260, 36),
             TooltipText = "Open a randomized shop room."
         };
@@ -124,13 +125,14 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var openRestBtn = new Button
         {
-            Text = " Rest Site ",
+            Text = "Rest Site",
+            Icon = ModIcons.Get("camp", new Color(1f, 0.62f, 0.35f)),
             CustomMinimumSize = new Vector2(150, 36),
             TooltipText = "Open a Rest Site room."
         };
         openRestBtn.Pressed += () =>
         {
-            if (InventoryDirector.OpenRestSite())
+            if (GameHelper.OpenRestSite())
             {
                 CloseDialog();
             }
@@ -139,13 +141,14 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var openTreasureBtn = new Button
         {
-            Text = " Treasure ",
+            Text = "Treasure",
+            Icon = ModIcons.Get("chest", new Color(1f, 0.88f, 0.40f)),
             CustomMinimumSize = new Vector2(170, 36),
             TooltipText = "Open a Treasure room."
         };
         openTreasureBtn.Pressed += () =>
         {
-            if (InventoryDirector.OpenTreasureRoom())
+            if (GameHelper.OpenTreasureRoom())
             {
                 CloseDialog();
             }
@@ -451,7 +454,7 @@ public partial class ModSettingsDialog : CanvasLayer
             };
             fightBtn.Pressed += () =>
             {
-                if (InventoryDirector.StartEncounter(capturedId))
+                if (GameHelper.StartEncounter(capturedId))
                 {
                     CloseDialog();
                 }
@@ -466,7 +469,7 @@ public partial class ModSettingsDialog : CanvasLayer
                     TooltipText = $"Set act boss to {info.DisplayName}",
                     CustomMinimumSize = new Vector2(96, 28)
                 };
-                setBossBtn.Pressed += () => InventoryDirector.SetActBoss(capturedId);
+                setBossBtn.Pressed += () => GameHelper.SetActBoss(capturedId);
                 btnCol.AddChild(setBossBtn);
             }
 

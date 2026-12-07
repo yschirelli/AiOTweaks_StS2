@@ -197,7 +197,7 @@ public static class CardDirector
                                     player.PlayerCombatState.DrawPile.InvokeCardAddFinished();
                                 }
 
-                                ModLogger.Info($"Card '{canonical.GetType().Name}' also added to active Combat Draw Pile. (DrawPile count: {player.PlayerCombatState.DrawPile.Cards.Count})");
+                                ModLogger.Debug($"Card '{canonical.GetType().Name}' also added to active Combat Draw Pile. (DrawPile count: {player.PlayerCombatState.DrawPile.Cards.Count})");
                             }
                         }
                         catch (Exception ex)

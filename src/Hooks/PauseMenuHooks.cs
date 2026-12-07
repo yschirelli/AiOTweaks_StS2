@@ -66,7 +66,7 @@ public static class PauseMenuHooks
     {
         try
         {
-            ModLogger.Info("[PauseMenuHooks] 'Save and Quit' triggered. Intercepting CloseToMenu...");
+            ModLogger.Debug("[PauseMenuHooks] 'Save and Quit' triggered. Intercepting CloseToMenu...");
 
             // 1. Disable pause menu buttons to prevent double interactions
             DisablePauseMenuButtons(menu);
@@ -95,12 +95,12 @@ public static class PauseMenuHooks
 
             if (isGameOverOrDead)
             {
-                ModLogger.Info("[PauseMenuHooks] Run is over or player is dead. Deleting save and active snapshot instead of saving to avoid stuck screen.");
+                ModLogger.Debug("[PauseMenuHooks] Run is over or player is dead. Deleting save and active snapshot instead of saving to avoid stuck screen.");
                 IsSavingAndQuitting = false;
                 try
                 {
                     bool isMultiplayer = runState?.Players != null && runState.Players.Count > 1;
-                    MapGenerationHooks.ForceDeleteCurrentRunSaves(multiplayer: isMultiplayer);
+                    RunSaveContinuityHooks.ForceDeleteCurrentRunSaves(multiplayer: isMultiplayer);
                     RunTweaksSaveManager.ClearActiveRun("GameOverOnSaveAndQuit");
                 }
                 catch (Exception ex)
@@ -112,7 +112,7 @@ public static class PauseMenuHooks
                 {
                     ResetDeadRunCheckCache();
                     await NGame.Instance.ReturnToMainMenu();
-                    ModLogger.Info("[PauseMenuHooks] Successfully returned to main menu after dead run cleanup.");
+                    ModLogger.Debug("[PauseMenuHooks] Successfully returned to main menu after dead run cleanup.");
                 }
                 return;
             }
@@ -131,11 +131,11 @@ public static class PauseMenuHooks
                 // causing unknown rooms, events, and monster encounters to change upon re-entering.
                 if (currentRoom != null && currentRoom.IsPreFinished && (currentRoom is CombatRoom || currentRoom is EventRoom))
                 {
-                    ModLogger.Info($"[PauseMenuHooks] Saving pre-finished room ({currentRoom.GetType().Name})...");
+                    ModLogger.Debug($"[PauseMenuHooks] Saving pre-finished room ({currentRoom.GetType().Name})...");
                     try
                     {
                         await SaveManager.Instance.SaveRun(currentRoom, saveProgress: true);
-                        ModLogger.Info("[PauseMenuHooks] SaveManager.Instance.SaveRun finished successfully.");
+                        ModLogger.Debug("[PauseMenuHooks] SaveManager.Instance.SaveRun finished successfully.");
                     }
                     catch (Exception ex)
                     {
@@ -144,13 +144,13 @@ public static class PauseMenuHooks
                 }
                 else
                 {
-                    ModLogger.Info($"[PauseMenuHooks] Room is in-progress ({currentRoom?.GetType().Name ?? "null"}). Preserving pristine start-of-floor save without overwriting.");
+                    ModLogger.Debug($"[PauseMenuHooks] Room is in-progress ({currentRoom?.GetType().Name ?? "null"}). Preserving pristine start-of-floor save without overwriting.");
                 }
 
                 try
                 {
                     RunTweaksSaveManager.SaveActiveSnapshot();
-                    ModLogger.Info("[PauseMenuHooks] Active run tweaks snapshot saved to disk.");
+                    ModLogger.Debug("[PauseMenuHooks] Active run tweaks snapshot saved to disk.");
                 }
                 catch (Exception ex)
                 {
@@ -158,12 +158,12 @@ public static class PauseMenuHooks
                 }
 
                 // 5. Return to main menu
-                ModLogger.Info("[PauseMenuHooks] Returning to main menu...");
+                ModLogger.Debug("[PauseMenuHooks] Returning to main menu...");
                 if (NGame.Instance != null)
                 {
                     ResetDeadRunCheckCache();
                     await NGame.Instance.ReturnToMainMenu();
-                    ModLogger.Info("[PauseMenuHooks] Successfully returned to main menu.");
+                    ModLogger.Debug("[PauseMenuHooks] Successfully returned to main menu.");
                 }
                 else
                 {
@@ -220,7 +220,7 @@ public static class PauseMenuHooks
             {
                 bool hasRunSave = SaveManager.Instance.HasRunSave;
                 int profileId = SaveManager.Instance.IsProfileInitialized ? SaveManager.Instance.CurrentProfileId : -1;
-                ModLogger.Info($"[PauseMenuHooks] NMainMenu.RefreshButtons: Profile={profileId}, HasRunSave={hasRunSave}");
+                ModLogger.Debug($"[PauseMenuHooks] NMainMenu.RefreshButtons: Profile={profileId}, HasRunSave={hasRunSave}");
 
                 if (!hasRunSave)
                 {
@@ -238,7 +238,7 @@ public static class PauseMenuHooks
                             _isCleaningDeadRun = true;
                             try
                             {
-                                MapGenerationHooks.ForceDeleteCurrentRunSaves();
+                                RunSaveContinuityHooks.ForceDeleteCurrentRunSaves();
                                 RunTweaksSaveManager.ClearActiveRun("StaleDeadRunHealedOnMainMenu");
                                 __instance.RefreshButtons();
                             }

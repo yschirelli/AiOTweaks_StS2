@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.Json;
 using AIOTweaks.Core;
 using AIOTweaks.Core.Config;
@@ -371,19 +372,19 @@ Run("GeneralConfig & CombatSandboxConfig: new defaults, JSON roundtrip, and Comb
     AssertEqual(true, cfg.CombatSandbox.InfiniteStars);
 });
 
-Run("ModMath: orb, summon, rest site heal, and upgrade odds scaling", () =>
+Run("ModMath: decimal scaling and upgrade odds scaling", () =>
 {
-    AssertEqual(8m, ModMath.ComputeOrbValue(8m, 1.0f));
-    AssertEqual(16m, ModMath.ComputeOrbValue(8m, 2.0f));
-    AssertEqual(0m, ModMath.ComputeOrbValue(8m, -1.0f));
+    AssertEqual(8m, ModMath.ScaleDecimal(8m, 1.0f));
+    AssertEqual(16m, ModMath.ScaleDecimal(8m, 2.0f));
+    AssertEqual(0m, ModMath.ScaleDecimal(8m, -1.0f));
 
-    AssertEqual(10m, ModMath.ComputeSummonAmount(10m, 1.0f));
-    AssertEqual(15m, ModMath.ComputeSummonAmount(10m, 1.5f));
-    AssertEqual(0m, ModMath.ComputeSummonAmount(10m, 0.0f));
+    AssertEqual(10m, ModMath.ScaleDecimal(10m, 1.0f));
+    AssertEqual(15m, ModMath.ScaleDecimal(10m, 1.5f));
+    AssertEqual(0m, ModMath.ScaleDecimal(10m, 0.0f));
 
-    AssertEqual(24m, ModMath.ComputeRestSiteHeal(24m, 1.0f));
-    AssertEqual(36m, ModMath.ComputeRestSiteHeal(24m, 1.5f));
-    AssertEqual(0m, ModMath.ComputeRestSiteHeal(24m, 0.0f));
+    AssertEqual(24m, ModMath.ScaleDecimal(24m, 1.0f));
+    AssertEqual(36m, ModMath.ScaleDecimal(24m, 1.5f));
+    AssertEqual(0m, ModMath.ScaleDecimal(24m, 0.0f));
 
     AssertEqual(0.25m, ModMath.ComputeCardUpgradeOdds(0.25m, 1.0f));
     AssertEqual(0.50m, ModMath.ComputeCardUpgradeOdds(0.25m, 2.0f));
@@ -474,6 +475,104 @@ Run("ConsoleHelper: EscapeBbCode and CreateColoredEntries escape brackets and sp
     AssertEqual("[color=yellow]line2 [lb]other][/color]", colored[1].Bbcode);
     AssertEqual("line2 [other]", colored[1].PlainText);
     AssertEqual(true, colored[1].IsWarnOrError);
+});
+
+Run("ModConfig: applying preset tweaks and sandbox never affects hotkeys", () =>
+{
+    var modConfig = new ModConfig();
+    modConfig.General.ConsoleHotkey = "F9";
+    modConfig.General.GuiOverlayHotkey = "F4";
+    modConfig.General.QuickGodModeKey = "F6";
+
+    var presetTweaks = new PreRunTweaksConfig
+    {
+        EndlessMode = new EndlessModeConfig { Enabled = true, EnemyScalingMultiplier = 1.5f },
+        FreeMapNavigation = true,
+        MapRoomCount = 22
+    };
+    var presetSandbox = new CombatSandboxConfig
+    {
+        GodMode = true,
+        InfiniteEnergy = true
+    };
+
+    modConfig.PreRunTweaks = presetTweaks.Clone();
+    modConfig.CombatSandbox = presetSandbox.Clone();
+
+    AssertEqual("F9", modConfig.General.ConsoleHotkey);
+    AssertEqual("F4", modConfig.General.GuiOverlayHotkey);
+    AssertEqual("F6", modConfig.General.QuickGodModeKey);
+    AssertEqual(true, modConfig.CombatSandbox.GodMode);
+});
+
+Run("PresetStore: save, list, clone get, overwrite, delete, and corrupt-JSON refusal", () =>
+{
+    string tempDir = Path.Combine(Path.GetTempPath(), $"aiotweaks_test_{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tempDir);
+    try
+    {
+        string presetsPath = Path.Combine(tempDir, "presets.json");
+        var preRun1 = new PreRunTweaksConfig { MapRoomCount = 24, GoldRewardMultiplier = 1.75f };
+        var sandbox1 = new CombatSandboxConfig { GodMode = true, BonusDrawPerTurn = 2 };
+
+        AssertEqual(true, PresetStore.Save(presetsPath, "beta", preRun1, sandbox1));
+        AssertEqual(true, PresetStore.Save(presetsPath, "Alpha", new PreRunTweaksConfig { MaxEnergy = 5 }, new CombatSandboxConfig()));
+
+        var names = PresetStore.List(presetsPath);
+        AssertEqual(2, names.Count);
+        AssertEqual("Alpha", names[0]);
+        AssertEqual("beta", names[1]);
+
+        AssertEqual(true, PresetStore.Exists(presetsPath, "BETA"));
+        var loaded = PresetStore.Get(presetsPath, "BETA");
+        AssertTrue(loaded != null, "Expected preset 'BETA' to exist");
+        AssertEqual(24, loaded!.PreRunTweaks.MapRoomCount);
+        AssertEqual(true, loaded.CombatSandbox.GodMode);
+
+        // Verify returned preset is a deep clone
+        loaded.PreRunTweaks.MapRoomCount = 99;
+        var loadedAgain = PresetStore.Get(presetsPath, "beta");
+        AssertEqual(24, loadedAgain!.PreRunTweaks.MapRoomCount);
+
+        // Case-insensitive overwrite
+        AssertEqual(true, PresetStore.Save(presetsPath, "BETA", new PreRunTweaksConfig { MapRoomCount = 18 }, new CombatSandboxConfig { InfiniteEnergy = true }));
+        var overwritten = PresetStore.Get(presetsPath, "beta");
+        AssertEqual(18, overwritten!.PreRunTweaks.MapRoomCount);
+        AssertEqual(true, overwritten.CombatSandbox.InfiniteEnergy);
+
+        // Delete
+        AssertEqual(true, PresetStore.Delete(presetsPath, "Alpha"));
+        AssertEqual(false, PresetStore.Exists(presetsPath, "Alpha"));
+        AssertEqual(1, PresetStore.List(presetsPath).Count);
+
+        // Corrupt JSON refusal must preserve original bytes
+        const string corruptPayload = "{ bad json";
+        File.WriteAllText(presetsPath, corruptPayload);
+        string? errMsg = null;
+        AssertEqual(false, PresetStore.Save(presetsPath, "Gamma", new PreRunTweaksConfig(), new CombatSandboxConfig(), (m, _) => errMsg = m));
+        AssertTrue(errMsg != null, "Expected error callback on corrupt JSON save");
+        AssertEqual(false, PresetStore.Delete(presetsPath, "beta"));
+        AssertEqual(corruptPayload, File.ReadAllText(presetsPath));
+    }
+    finally
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+});
+
+Run("TextFormatting: PascalCase and snake_case identifier formatting", () =>
+{
+    AssertEqual("IRONCLAD", TextFormatting.ConvertPascalToScreamingSnake("Ironclad"));
+    AssertEqual("STRIKE_RED", TextFormatting.ConvertPascalToScreamingSnake("StrikeRed"));
+    AssertEqual("ALREADY_SNAKE", TextFormatting.ConvertPascalToScreamingSnake("ALREADY_SNAKE"));
+    AssertEqual("", TextFormatting.ConvertPascalToScreamingSnake("  "));
+
+    AssertEqual("Strike Red", TextFormatting.FormatPascalOrSnakeToWords("StrikeRed"));
+    AssertEqual("Gremlin Nob", TextFormatting.FormatPascalOrSnakeToWords("GREMLIN_NOB"));
+    AssertEqual("", TextFormatting.FormatPascalOrSnakeToWords(""));
 });
 
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");

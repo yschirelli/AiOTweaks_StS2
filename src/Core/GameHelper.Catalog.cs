@@ -40,6 +40,8 @@ public static partial class GameHelper
     private static List<string>? _cachedCardIds;
     private static List<string>? _cachedPotionIds;
     private static List<string>? _cachedEventIds;
+    private static Dictionary<string, RelicModel>? _canonicalRelicIndex;
+    private static Dictionary<string, CardModel>? _canonicalCardIndex;
 
 
     public static List<string> GetAllRelicIds(bool forceRefresh = false)
@@ -49,6 +51,8 @@ public static partial class GameHelper
             ModLogger.Verbose("GameHelper", $"GetAllRelicIds: returning {_cachedRelicIds.Count} cached relic IDs.");
             return _cachedRelicIds;
         }
+
+        _canonicalRelicIndex = null;
 
         ModLogger.Verbose("GameHelper", "GetAllRelicIds: scanning ModelDb and assemblies for relics...");
         var results = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -116,6 +120,8 @@ public static partial class GameHelper
             ModLogger.Verbose("GameHelper", $"GetAllCardIds: returning {_cachedCardIds.Count} cached card IDs.");
             return _cachedCardIds;
         }
+
+        _canonicalCardIndex = null;
 
         ModLogger.Verbose("GameHelper", "GetAllCardIds: scanning ModelDb and assemblies for cards...");
         var results = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -575,10 +581,14 @@ public static partial class GameHelper
     public static void SetPlayerMaxPotionSlots(int slots)
     {
         slots = Math.Clamp(slots, 1, 10);
-        ConfigManager.Current.PreRunTweaks.PotionSlots = slots;
+        if (!AIOTweaks.Hooks.RunTweaksSaveManager.HasActiveRunSnapshot)
+        {
+            ConfigManager.Current.PreRunTweaks.PotionSlots = slots;
+        }
         if (AIOTweaks.Hooks.RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks != null)
         {
             AIOTweaks.Hooks.RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks.PotionSlots = slots;
+            AIOTweaks.Hooks.RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
             AIOTweaks.Hooks.RunTweaksSaveManager.SaveActiveSnapshot();
         }
 
@@ -1384,38 +1394,9 @@ public static partial class GameHelper
         }
     }
 
-    public static string ConvertPascalToScreamingSnake(string input)
-    {
-        if (string.IsNullOrWhiteSpace(input)) return "";
-        var sb = new System.Text.StringBuilder();
-        for (int i = 0; i < input.Length; i++)
-        {
-            char c = input[i];
-            if (char.IsUpper(c) && i > 0 && input[i - 1] != '_' && !char.IsUpper(input[i - 1]))
-            {
-                sb.Append('_');
-            }
-            sb.Append(char.ToUpperInvariant(c));
-        }
-        return sb.ToString();
-    }
+    public static string ConvertPascalToScreamingSnake(string input) => TextFormatting.ConvertPascalToScreamingSnake(input);
 
-    public static string FormatPascalOrSnakeToWords(string input)
-    {
-        if (string.IsNullOrWhiteSpace(input)) return "";
-        string noPrefix = input.Replace('_', ' ');
-        var sb = new System.Text.StringBuilder();
-        for (int i = 0; i < noPrefix.Length; i++)
-        {
-            char c = noPrefix[i];
-            if (char.IsUpper(c) && i > 0 && noPrefix[i - 1] != ' ' && !char.IsUpper(noPrefix[i - 1]))
-            {
-                sb.Append(' ');
-            }
-            sb.Append(c);
-        }
-        return System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(sb.ToString().ToLowerInvariant());
-    }
+    public static string FormatPascalOrSnakeToWords(string input) => TextFormatting.FormatPascalOrSnakeToWords(input);
 
     public static IReadOnlyList<CardModel>? GetPlayerDeckCards()
     {
@@ -1781,13 +1762,6 @@ public static partial class GameHelper
         return null;
     }
 
-    public static Texture2D? GetRelicIcon(string relicId)
-    {
-        if (string.IsNullOrWhiteSpace(relicId)) return null;
-        var canonical = FindCanonicalRelicModel(relicId);
-        return canonical != null ? GetRelicIcon(canonical) : null;
-    }
-
     public static Color GetRelicRarityColor(RelicModel? relic)
     {
         if (relic == null) return new Color(1f, 1f, 1f);
@@ -2140,81 +2114,6 @@ public static partial class GameHelper
         return result;
     }
 
-    public static List<string> GetPlayerDeckCardIds()
-    {
-        var result = new List<string>();
-        try
-        {
-            var cards = GetPlayerDeckCards();
-            if (cards != null)
-            {
-                foreach (var card in cards)
-                {
-                    if (card != null)
-                    {
-                        result.Add(card.GetType().Name);
-                    }
-                }
-            }
-            ModLogger.Verbose("GameHelper", $"GetPlayerDeckCardIds: retrieved {result.Count} IDs.");
-        }
-        catch (Exception ex)
-        {
-            ModLogger.Debug($"GetPlayerDeckCardIds error: {ex.Message}");
-        }
-        return result;
-    }
-
-    public static List<string> GetPlayerDrawPileCardIds()
-    {
-        var result = new List<string>();
-        try
-        {
-            var cards = GetPlayerDrawPileCards();
-            if (cards != null)
-            {
-                foreach (var card in cards)
-                {
-                    if (card != null)
-                    {
-                        result.Add(card.GetType().Name);
-                    }
-                }
-            }
-            ModLogger.Verbose("GameHelper", $"GetPlayerDrawPileCardIds: retrieved {result.Count} IDs.");
-        }
-        catch (Exception ex)
-        {
-            ModLogger.Debug($"GetPlayerDrawPileCardIds error: {ex.Message}");
-        }
-        return result;
-    }
-
-    public static List<string> GetPlayerDiscardPileCardIds()
-    {
-        var result = new List<string>();
-        try
-        {
-            var cards = GetPlayerDiscardPileCards();
-            if (cards != null)
-            {
-                foreach (var card in cards)
-                {
-                    if (card != null)
-                    {
-                        result.Add(card.GetType().Name);
-                    }
-                }
-            }
-            ModLogger.Verbose("GameHelper", $"GetPlayerDiscardPileCardIds: retrieved {result.Count} IDs.");
-        }
-        catch (Exception ex)
-        {
-            ModLogger.Debug($"GetPlayerDiscardPileCardIds error: {ex.Message}");
-        }
-        return result;
-    }
-
     public static string? GetCardPortraitPath(string cardId)
     {
         try
@@ -2238,29 +2137,47 @@ public static partial class GameHelper
         return null;
     }
 
+    private static Dictionary<string, CardModel> GetCanonicalCardIndex()
+    {
+        if (_canonicalCardIndex != null) return _canonicalCardIndex;
+
+        var index = new Dictionary<string, CardModel>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (ModelDb.AllCards != null)
+            {
+                foreach (var c in ModelDb.AllCards)
+                {
+                    if (c == null) continue;
+                    index.TryAdd(c.GetType().Name, c);
+                    index.TryAdd(c.Id.Entry, c);
+                }
+                foreach (var c in ModelDb.AllCards)
+                {
+                    if (c == null || string.IsNullOrEmpty(c.Title)) continue;
+                    index.TryAdd(c.Title, c);
+                }
+            }
+        }
+        catch { }
+
+        if (index.Count > 0)
+        {
+            _canonicalCardIndex = index;
+        }
+        return index;
+    }
+
     public static CardModel? FindCanonicalCardModel(string cardId)
     {
         if (string.IsNullOrWhiteSpace(cardId)) return null;
         ModLogger.Verbose("GameHelper", $"FindCanonicalCardModel: searching for card '{cardId}'");
 
-        try
+        if (GetCanonicalCardIndex().TryGetValue(cardId, out var indexedMatch))
         {
-            if (ModelDb.AllCards != null)
-            {
-                var match = ModelDb.AllCards.FirstOrDefault(c => 
-                    c != null && (
-                        c.GetType().Name.Equals(cardId, StringComparison.OrdinalIgnoreCase) ||
-                        c.Id.Entry.Equals(cardId, StringComparison.OrdinalIgnoreCase) ||
-                        (!string.IsNullOrEmpty(c.Title) && c.Title.Equals(cardId, StringComparison.OrdinalIgnoreCase))
-                    ));
-                if (match != null)
-                {
-                    ModLogger.Verbose("GameHelper", $"Found canonical card model in ModelDb.AllCards: {match.GetType().Name}");
-                    return match;
-                }
-            }
+            ModLogger.Verbose("GameHelper", $"Found canonical card model in index: {indexedMatch.GetType().Name}");
+            return indexedMatch;
         }
-        catch { }
 
         try
         {
@@ -2660,29 +2577,39 @@ public static partial class GameHelper
         }
     }
 
-    public static List<string> GetPlayerRelicIds()
+    private static Dictionary<string, RelicModel> GetCanonicalRelicIndex()
     {
-        var result = new List<string>();
+        if (_canonicalRelicIndex != null) return _canonicalRelicIndex;
+
+        var index = new Dictionary<string, RelicModel>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            var relics = GetPlayerRelics();
-            if (relics != null)
+            if (ModelDb.AllRelics != null)
             {
-                foreach (var r in relics)
+                foreach (var r in ModelDb.AllRelics)
                 {
-                    if (r != null)
+                    if (r == null) continue;
+                    index.TryAdd(r.GetType().Name, r);
+                    index.TryAdd(r.Id.Entry, r);
+                }
+                foreach (var r in ModelDb.AllRelics)
+                {
+                    if (r == null) continue;
+                    string title = r.Title.GetFormattedText();
+                    if (!string.IsNullOrEmpty(title))
                     {
-                        result.Add(r.GetType().Name);
+                        index.TryAdd(title, r);
                     }
                 }
             }
-            ModLogger.Verbose("GameHelper", $"GetPlayerRelicIds: retrieved {result.Count} IDs.");
         }
-        catch (Exception ex)
+        catch { }
+
+        if (index.Count > 0)
         {
-            ModLogger.Debug($"GetPlayerRelicIds error: {ex.Message}");
+            _canonicalRelicIndex = index;
         }
-        return result;
+        return index;
     }
 
     public static RelicModel? FindCanonicalRelicModel(string relicId)
@@ -2690,24 +2617,11 @@ public static partial class GameHelper
         if (string.IsNullOrWhiteSpace(relicId)) return null;
         ModLogger.Verbose("GameHelper", $"FindCanonicalRelicModel: searching for relic '{relicId}'");
 
-        try
+        if (GetCanonicalRelicIndex().TryGetValue(relicId, out var indexedMatch))
         {
-            if (ModelDb.AllRelics != null)
-            {
-                var match = ModelDb.AllRelics.FirstOrDefault(r => 
-                    r != null && (
-                        r.GetType().Name.Equals(relicId, StringComparison.OrdinalIgnoreCase) ||
-                        r.Id.Entry.Equals(relicId, StringComparison.OrdinalIgnoreCase) ||
-                        (!string.IsNullOrEmpty(r.Title.GetFormattedText()) && r.Title.GetFormattedText().Equals(relicId, StringComparison.OrdinalIgnoreCase))
-                    ));
-                if (match != null)
-                {
-                    ModLogger.Verbose("GameHelper", $"Found canonical relic in ModelDb.AllRelics: {match.GetType().Name}");
-                    return match;
-                }
-            }
+            ModLogger.Verbose("GameHelper", $"Found canonical relic in index: {indexedMatch.GetType().Name}");
+            return indexedMatch;
         }
-        catch { }
 
         try
         {

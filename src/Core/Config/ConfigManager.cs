@@ -11,28 +11,6 @@ using Godot;
 
 namespace AIOTweaks.Core.Config;
 
-[JsonSerializable(typeof(TweakPreset))]
-[JsonSerializable(typeof(Dictionary<string, TweakPreset>))]
-[JsonSourceGenerationOptions(WriteIndented = true, PropertyNameCaseInsensitive = true)]
-internal partial class PresetsJsonContext : JsonSerializerContext
-{
-}
-
-public sealed class TweakPreset
-{
-    [JsonPropertyName("name")]
-    public string Name { get; set; } = "";
-
-    [JsonPropertyName("savedAtUtc")]
-    public DateTime SavedAtUtc { get; set; } = DateTime.UtcNow;
-
-    [JsonPropertyName("preRunTweaks")]
-    public PreRunTweaksConfig PreRunTweaks { get; set; } = new();
-
-    [JsonPropertyName("combatSandbox")]
-    public CombatSandboxConfig CombatSandbox { get; set; } = new();
-}
-
 /// <summary>
 /// Manages reading, writing, caching, and fallback validation of AIOTweaks configuration.
 /// Saves and loads settings directly from the mod root directory (config.json) so settings persist across game sessions.
@@ -42,17 +20,7 @@ public static class ConfigManager
     public const string ConfigFileName = "config.json";
     public const string PresetsFileName = "presets.json";
 
-    private static readonly object PresetsLock = new();
-
     private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true,
-        ReadCommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true
-    };
-
-    private static readonly JsonSerializerOptions PresetsJsonOptions = new(PresetsJsonContext.Default.Options)
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
@@ -123,7 +91,7 @@ public static class ConfigManager
                     Current = loaded;
                     EnsureHotkeyFailsafes();
                     ApplyDefaultLogSettings();
-                    ModLogger.Info($"Loaded configuration successfully from root directory: {primaryPath} (MinimumLevel={ModLogger.MinimumLevel})");
+                    ModLogger.Debug($"Loaded configuration successfully from root directory: {primaryPath} (MinimumLevel={ModLogger.MinimumLevel})");
                     return;
                 }
             }
@@ -152,7 +120,7 @@ public static class ConfigManager
                             Current = loaded;
                             EnsureHotkeyFailsafes();
                             ApplyDefaultLogSettings();
-                            ModLogger.Info($"Loaded configuration from fallback source: {fallbackPath}. Migrating/saving to root directory: {primaryPath}");
+                            ModLogger.Debug($"Loaded configuration from fallback source: {fallbackPath}. Migrating/saving to root directory: {primaryPath}");
                             SaveConfig();
                             return;
                         }
@@ -196,7 +164,7 @@ public static class ConfigManager
             string tmpPath = path + ".tmp";
             File.WriteAllText(tmpPath, json);
             File.Move(tmpPath, path, overwrite: true);
-            ModLogger.Info($"Saved configuration ({json.Length} bytes) to root directory: {path}");
+            ModLogger.Debug($"Saved configuration ({json.Length} bytes) to root directory: {path}");
         }
         catch (Exception ex)
         {
@@ -210,75 +178,17 @@ public static class ConfigManager
         return Path.Combine(rootDir, PresetsFileName);
     }
 
-    private static bool TryLoadPresetsDictionary(out Dictionary<string, TweakPreset> presets)
-    {
-        presets = new Dictionary<string, TweakPreset>(StringComparer.OrdinalIgnoreCase);
-        string path = GetPresetsFilePath();
-        try
-        {
-            if (!File.Exists(path))
-            {
-                return true;
-            }
-
-            string json = File.ReadAllText(path);
-            if (string.IsNullOrWhiteSpace(json))
-            {
-                return true;
-            }
-
-            var loaded = JsonSerializer.Deserialize<Dictionary<string, TweakPreset>>(json, PresetsJsonOptions);
-            if (loaded == null)
-            {
-                ModLogger.Error($"Presets file at '{path}' deserialized to null; refusing to overwrite existing data.");
-                return false;
-            }
-
-            presets = new Dictionary<string, TweakPreset>(loaded, StringComparer.OrdinalIgnoreCase);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            ModLogger.Error($"Failed to read presets file at '{path}'", ex);
-            return false;
-        }
-    }
-
-    private static bool SavePresetsDictionary(Dictionary<string, TweakPreset> presets)
-    {
-        string path = GetPresetsFilePath();
-        try
-        {
-            string? dir = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-
-            string json = JsonSerializer.Serialize(presets, PresetsJsonContext.Default.DictionaryStringTweakPreset);
-            string tmpPath = path + ".tmp";
-            File.WriteAllText(tmpPath, json);
-            File.Move(tmpPath, path, overwrite: true);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            ModLogger.Error($"Failed to write presets file at '{path}'", ex);
-            return false;
-        }
-    }
-
     public static List<string> ListPresets()
     {
-        lock (PresetsLock)
-        {
-            if (!TryLoadPresetsDictionary(out var presets))
-            {
-                return new List<string>();
-            }
-            return presets.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
-        }
+        return PresetStore.List(GetPresetsFilePath(), ModLogger.Error);
     }
+
+    public static TweakPreset? GetPreset(string name)
+    {
+        return PresetStore.Get(GetPresetsFilePath(), name, ModLogger.Error);
+    }
+
+    public static bool PresetExists(string name) => PresetStore.Exists(GetPresetsFilePath(), name, ModLogger.Error);
 
     public static bool SavePreset(string name)
     {
@@ -289,29 +199,13 @@ public static class ConfigManager
         }
 
         string trimmed = name.Trim();
-        lock (PresetsLock)
+        string path = GetPresetsFilePath();
+        if (PresetStore.Save(path, trimmed, Current.PreRunTweaks, Current.CombatSandbox, ModLogger.Error))
         {
-            if (!TryLoadPresetsDictionary(out var presets))
-            {
-                ModLogger.Error($"Aborted saving preset '{trimmed}' because existing presets.json could not be parsed.");
-                return false;
-            }
-
-            presets[trimmed] = new TweakPreset
-            {
-                Name = trimmed,
-                SavedAtUtc = DateTime.UtcNow,
-                PreRunTweaks = (Current.PreRunTweaks ?? new PreRunTweaksConfig()).Clone(),
-                CombatSandbox = (Current.CombatSandbox ?? new CombatSandboxConfig()).Clone()
-            };
-
-            if (SavePresetsDictionary(presets))
-            {
-                ModLogger.Info($"Saved tweak preset '{trimmed}' to {GetPresetsFilePath()}.");
-                return true;
-            }
-            return false;
+            ModLogger.Info($"Saved tweak preset '{trimmed}' to {path}.");
+            return true;
         }
+        return false;
     }
 
     public static bool LoadPreset(string name)
@@ -323,18 +217,11 @@ public static class ConfigManager
         }
 
         string trimmed = name.Trim();
-        TweakPreset? preset;
-        lock (PresetsLock)
+        var preset = PresetStore.Get(GetPresetsFilePath(), trimmed, ModLogger.Error);
+        if (preset == null)
         {
-            if (!TryLoadPresetsDictionary(out var presets))
-            {
-                return false;
-            }
-            if (!presets.TryGetValue(trimmed, out preset) || preset == null)
-            {
-                ModLogger.Warn($"Preset '{trimmed}' not found.");
-                return false;
-            }
+            ModLogger.Warn($"Preset '{trimmed}' not found.");
+            return false;
         }
 
         Current.PreRunTweaks = (preset.PreRunTweaks ?? new PreRunTweaksConfig()).Clone();
@@ -353,25 +240,13 @@ public static class ConfigManager
         }
 
         string trimmed = name.Trim();
-        lock (PresetsLock)
+        if (PresetStore.Delete(GetPresetsFilePath(), trimmed, ModLogger.Error))
         {
-            if (!TryLoadPresetsDictionary(out var presets))
-            {
-                ModLogger.Error($"Aborted deleting preset '{trimmed}' because existing presets.json could not be parsed.");
-                return false;
-            }
-            if (!presets.Remove(trimmed))
-            {
-                ModLogger.Warn($"Preset '{trimmed}' not found to delete.");
-                return false;
-            }
-
-            if (SavePresetsDictionary(presets))
-            {
-                ModLogger.Info($"Deleted tweak preset '{trimmed}'.");
-                return true;
-            }
-            return false;
+            ModLogger.Info($"Deleted tweak preset '{trimmed}'.");
+            return true;
         }
+
+        ModLogger.Warn($"Preset '{trimmed}' not found or could not be deleted.");
+        return false;
     }
 }

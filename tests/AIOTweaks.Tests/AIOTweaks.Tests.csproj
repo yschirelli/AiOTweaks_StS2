@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <Compile Include="../../src/Core/Config/ModConfig.cs" Link="Production/ModConfig.cs" />
+    <Compile Include="../../src/Core/Config/PresetStore.cs" Link="Production/PresetStore.cs" />
     <Compile Include="../../src/Core/ModMath.cs" Link="Production/ModMath.cs" />
     <Compile Include="../../src/Core/TextFormatting.cs" Link="Production/TextFormatting.cs" />
     <Compile Include="../../src/Core/ConsoleHelper.cs" Link="Production/ConsoleHelper.cs" />

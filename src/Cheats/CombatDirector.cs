@@ -20,38 +20,14 @@ namespace AIOTweaks.Cheats;
 /// </summary>
 public static class CombatDirector
 {
-    public static void ToggleGodMode()
-    {
-        bool currentState = RuntimeStateManager.GodModeEnabled;
-        bool newState = !currentState;
-        RuntimeStateManager.GodModeEnabled = newState;
-        ConfigManager.SaveConfig();
+    public static void ToggleGodMode() =>
+        ToggleSandboxFlag("God Mode", () => RuntimeStateManager.GodModeEnabled, v => RuntimeStateManager.GodModeEnabled = v);
 
-        ModLogger.Verbose("CombatDirector", $"ToggleGodMode: {currentState} -> {newState}");
-        ModLogger.Info($"God Mode: {(newState ? "ENABLED" : "DISABLED")}");
-    }
+    public static void ToggleInfiniteEnergy() =>
+        ToggleSandboxFlag("Infinite Energy", () => RuntimeStateManager.InfiniteEnergyEnabled, v => RuntimeStateManager.InfiniteEnergyEnabled = v);
 
-    public static void ToggleInfiniteEnergy()
-    {
-        bool currentState = RuntimeStateManager.InfiniteEnergyEnabled;
-        bool newState = !currentState;
-        RuntimeStateManager.InfiniteEnergyEnabled = newState;
-        ConfigManager.SaveConfig();
-
-        ModLogger.Verbose("CombatDirector", $"ToggleInfiniteEnergy: {currentState} -> {newState}");
-        ModLogger.Info($"Infinite Energy: {(newState ? "ENABLED" : "DISABLED")}");
-    }
-
-    public static void ToggleOneHitKill()
-    {
-        bool currentState = RuntimeStateManager.OneHitKillEnabled;
-        bool newState = !currentState;
-        RuntimeStateManager.OneHitKillEnabled = newState;
-        ConfigManager.SaveConfig();
-
-        ModLogger.Verbose("CombatDirector", $"ToggleOneHitKill: {currentState} -> {newState}");
-        ModLogger.Info($"One Hit Kill: {(newState ? "ENABLED" : "DISABLED")}");
-    }
+    public static void ToggleOneHitKill() =>
+        ToggleSandboxFlag("One Hit Kill", () => RuntimeStateManager.OneHitKillEnabled, v => RuntimeStateManager.OneHitKillEnabled = v);
 
     private static void ToggleSandboxFlag(string label, Func<bool> getter, Action<bool> setter)
     {

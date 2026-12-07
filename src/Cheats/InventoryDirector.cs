@@ -10,17 +10,12 @@ namespace AIOTweaks.Cheats;
 /// </summary>
 public static class InventoryDirector
 {
-    public static Player? GetActivePlayer()
-    {
-        return GameHelper.GetActivePlayer();
-    }
-
     public static void AddGold(int amount)
     {
         ModLogger.Verbose("InventoryDirector", $"AddGold called: amount={amount}");
         try
         {
-            var player = GetActivePlayer();
+            var player = GameHelper.GetActivePlayer();
             if (player != null)
             {
                 int oldGold = player.Gold;
@@ -46,7 +41,7 @@ public static class InventoryDirector
         ModLogger.Verbose("InventoryDirector", $"SetGold called: amount={amount} (safe={safeAmount})");
         try
         {
-            var player = GetActivePlayer();
+            var player = GameHelper.GetActivePlayer();
             if (player != null)
             {
                 int oldGold = player.Gold;
@@ -76,7 +71,7 @@ public static class InventoryDirector
                 return;
             }
 
-            var player = GetActivePlayer();
+            var player = GameHelper.GetActivePlayer();
             if (player?.Creature != null)
             {
                 ModLogger.Verbose("InventoryDirector", $"Healing player creature ({player.Creature.CurrentHp}/{player.Creature.MaxHp}) by {amount} HP...");
@@ -105,7 +100,7 @@ public static class InventoryDirector
                 return;
             }
 
-            var player = GetActivePlayer();
+            var player = GameHelper.GetActivePlayer();
             if (player?.Creature != null)
             {
                 var creature = player.Creature;
@@ -165,7 +160,7 @@ public static class InventoryDirector
         try
         {
             int safeAmount = Math.Max(1, amount);
-            var player = GetActivePlayer();
+            var player = GameHelper.GetActivePlayer();
             if (player?.Creature != null)
             {
                 ModLogger.Verbose("InventoryDirector", $"Setting player creature Max HP to {safeAmount} (Current Max HP: {player.Creature.MaxHp})...");
@@ -181,34 +176,6 @@ public static class InventoryDirector
         {
             ModLogger.Error($"Failed to set Max HP to {amount}", ex);
         }
-    }
-
-    /// <summary>
-    /// Opens the interactive randomized shop overlay anywhere.
-    /// </summary>
-    public static bool OpenShopMenu()
-    {
-        return GameHelper.OpenShopMenu();
-    }
-
-    public static bool OpenRestSite()
-    {
-        return GameHelper.OpenRestSite();
-    }
-
-    public static bool OpenTreasureRoom()
-    {
-        return GameHelper.OpenTreasureRoom();
-    }
-
-    public static bool StartEncounter(string encounterId)
-    {
-        return GameHelper.StartEncounter(encounterId);
-    }
-
-    public static bool SetActBoss(string encounterId)
-    {
-        return GameHelper.SetActBoss(encounterId);
     }
 }
 

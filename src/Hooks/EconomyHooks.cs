@@ -61,7 +61,7 @@ public static class EconomyHooks
                 if (maxEnergy > 0 && maxEnergy != 3)
                 {
                     __instance.MaxEnergy = maxEnergy;
-                    ModLogger.Info($"Configured starting player MaxEnergy: {maxEnergy}");
+                    ModLogger.Debug($"Configured starting player MaxEnergy: {maxEnergy}");
                 }
 
                 int goldBonus = RunTweaksSaveManager.GetEffectivePreRunTweaks().StartingGoldBonus;
@@ -69,14 +69,14 @@ public static class EconomyHooks
                 if (goldBonus > 0)
                 {
                     __instance.Gold += goldBonus;
-                    ModLogger.Info($"Granted starting gold bonus: +{goldBonus} (Total: {__instance.Gold})");
+                    ModLogger.Debug($"Granted starting gold bonus: +{goldBonus} (Total: {__instance.Gold})");
                 }
 
                 int hpBonus = RunTweaksSaveManager.GetEffectivePreRunTweaks().StartingMaxHpBonus;
                 if (hpBonus > 0 && __instance.Creature != null)
                 {
                     GameHelper.ModifyCreatureHealth(__instance.Creature, hpBonus, hpBonus);
-                    ModLogger.Info($"Granted starting Max HP bonus: +{hpBonus} (Max HP: {__instance.Creature.MaxHp})");
+                    ModLogger.Debug($"Granted starting Max HP bonus: +{hpBonus} (Max HP: {__instance.Creature.MaxHp})");
                 }
 
                 int customPotionSlots = RunTweaksSaveManager.GetEffectivePreRunTweaks().PotionSlots;
@@ -93,7 +93,7 @@ public static class EconomyHooks
                         if (diff > 0) __instance.AddToMaxPotionCount(diff);
                         else if (diff < 0) __instance.SubtractFromMaxPotionCount(-diff);
                     }
-                    ModLogger.Info($"Configured custom starting player PotionSlots: {customPotionSlots} (was {oldMaxPotionCount})");
+                    ModLogger.Debug($"Configured custom starting player PotionSlots: {customPotionSlots} (was {oldMaxPotionCount})");
                 }
             }
             catch (Exception ex)
@@ -191,7 +191,7 @@ public static class EconomyHooks
         int modified = ModMath.ComputeGoldDrop(baseGold, multiplier, RuntimeStateManager.ForcedGoldDropAmount);
         if (modified != baseGold)
         {
-            ModLogger.Info($"EconomyHook: Base Gold {baseGold} -> Modified {modified} (x{multiplier:F2})");
+            ModLogger.Debug($"EconomyHook: Base Gold {baseGold} -> Modified {modified} (x{multiplier:F2})");
         }
         return modified;
     }
@@ -205,7 +205,7 @@ public static class EconomyHooks
         int modified = ModMath.ComputeShopPrice(basePrice, discountMult);
         if (modified != basePrice)
         {
-            ModLogger.Info($"EconomyHook: Shop Price {basePrice} -> Discounted {modified} (x{discountMult:F2})");
+            ModLogger.Debug($"EconomyHook: Shop Price {basePrice} -> Discounted {modified} (x{discountMult:F2})");
         }
         return modified;
     }
@@ -223,7 +223,7 @@ public static class EconomyHooks
                 if (creature?.IsPlayer == true)
                 {
                     float mult = RunTweaksSaveManager.GetEffectivePreRunTweaks().RestSiteHealMultiplier;
-                    __result = ModMath.ComputeRestSiteHeal(__result, mult);
+                    __result = ModMath.ScaleDecimal(__result, mult);
                 }
             }
             catch (Exception ex)

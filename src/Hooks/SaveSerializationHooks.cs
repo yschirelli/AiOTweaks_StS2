@@ -33,7 +33,7 @@ public static class SaveSerializationHooks
             if (!JsonSerializationUtility.Options.IsReadOnly)
             {
                 JsonSerializationUtility.AddTypeInfoResolver(new BaseLibExtendedSaveResolver());
-                ModLogger.Info("[SaveSerializationHooks] Successfully registered BaseLibExtendedSaveResolver with JsonSerializationUtility.");
+                ModLogger.Debug("[SaveSerializationHooks] Successfully registered BaseLibExtendedSaveResolver with JsonSerializationUtility.");
             }
             else
             {
@@ -44,7 +44,7 @@ public static class SaveSerializationHooks
                     isReadOnlyField.SetValue(JsonSerializationUtility.Options, false);
                     JsonSerializationUtility.AddTypeInfoResolver(new BaseLibExtendedSaveResolver());
                     isReadOnlyField.SetValue(JsonSerializationUtility.Options, true);
-                    ModLogger.Info("[SaveSerializationHooks] Successfully registered BaseLibExtendedSaveResolver via reflection override.");
+                    ModLogger.Debug("[SaveSerializationHooks] Successfully registered BaseLibExtendedSaveResolver via reflection override.");
                 }
                 else
                 {
@@ -81,7 +81,7 @@ public static class SaveSerializationHooks
                     var dict = field?.GetValue(null) as Dictionary<Type, Func<IJsonTypeInfoResolver, JsonSerializerOptions, JsonTypeInfo>>;
                     if (dict != null)
                     {
-                        ModLogger.Info($"[SaveSerializationHooks] Located BaseLib ExtendedSaveTypes dictionary with {dict.Count} registered types.");
+                        ModLogger.Debug($"[SaveSerializationHooks] Located BaseLib ExtendedSaveTypes dictionary with {dict.Count} registered types.");
                         return dict;
                     }
                 }
@@ -117,7 +117,7 @@ public static class SaveSerializationHooks
                     var fallbackInfo = JsonTypeInfo.CreateJsonTypeInfo(type, options);
                     if (fallbackInfo != null)
                     {
-                        ModLogger.Info($"[SaveSerializationHooks] Created fallback JsonTypeInfo for '{type.FullName}' (Kind={fallbackInfo.Kind}).");
+                        ModLogger.Debug($"[SaveSerializationHooks] Created fallback JsonTypeInfo for '{type.FullName}' (Kind={fallbackInfo.Kind}).");
                         return fallbackInfo;
                     }
                 }
@@ -140,7 +140,7 @@ public static class SaveSerializationHooks
         [HarmonyPrefix]
         public static void Prefix(AbstractRoom? preFinishedRoom, bool saveProgress)
         {
-            ModLogger.Info($"[SaveSerializationHooks] SaveManager.SaveRun called (room={preFinishedRoom?.GetType().Name ?? "null"}, saveProgress={saveProgress}).");
+            ModLogger.Debug($"[SaveSerializationHooks] SaveManager.SaveRun called (room={preFinishedRoom?.GetType().Name ?? "null"}, saveProgress={saveProgress}).");
         }
 
         [HarmonyPostfix]
@@ -159,7 +159,7 @@ public static class SaveSerializationHooks
                 }
                 else
                 {
-                    ModLogger.Info("[SaveSerializationHooks] SaveManager.SaveRun completed successfully.");
+                    ModLogger.Debug("[SaveSerializationHooks] SaveManager.SaveRun completed successfully.");
                 }
             });
         }
@@ -174,7 +174,7 @@ public static class SaveSerializationHooks
         [HarmonyPrefix]
         public static void Prefix(SerializableRun save, bool isMultiplayer)
         {
-            ModLogger.Info($"[SaveSerializationHooks] RunSaveManager.SaveRun started (isMultiplayer={isMultiplayer}, floor={save?.FloorReached}, ascension={save?.Ascension}, hasExtraFields={save?.ExtraFields != null}).");
+            ModLogger.Debug($"[SaveSerializationHooks] RunSaveManager.SaveRun started (isMultiplayer={isMultiplayer}, floor={save?.FloorReached}, ascension={save?.Ascension}, hasExtraFields={save?.ExtraFields != null}).");
         }
 
         [HarmonyPostfix]
@@ -194,7 +194,7 @@ public static class SaveSerializationHooks
                 }
                 else
                 {
-                    ModLogger.Info($"[SaveSerializationHooks] RunSaveManager.SaveRun completed successfully ({runType}, Floor={save?.FloorReached}). Save file committed.");
+                    ModLogger.Debug($"[SaveSerializationHooks] RunSaveManager.SaveRun completed successfully ({runType}, Floor={save?.FloorReached}). Save file committed.");
                 }
             });
         }

@@ -85,7 +85,7 @@ public partial class ModEntry : Node
             if (Engine.GetMainLoop() is SceneTree sceneTree && sceneTree.Root != null)
             {
                 sceneTree.Root.CallDeferred("add_child", _instance);
-                ModLogger.Info("AIOTweaks ModEntry node registered with Godot SceneTree.");
+                ModLogger.Debug("AIOTweaks ModEntry node registered with Godot SceneTree.");
             }
             else
             {
@@ -117,19 +117,19 @@ public partial class ModEntry : Node
         try
         {
             ConfigManager.Initialize();
+#if DEBUG
             ModLogger.Info("=========================================");
             ModLogger.Info($"Initializing {ModName} v{ModVersion}...");
-#if DEBUG
             ModLogger.Info($"[DEBUG BUILD] Verbose logging forcefully enabled by default.");
             ModLogger.Info($"[DEBUG BUILD] Mod log file: {ModLogger.LogFilePath}");
-#endif
             ModLogger.Info("=========================================");
+#endif
 
             try
             {
                 ModLogger.Verbose("ModEntry", "Registering AIOTweaks with BaseLib ModConfigRegistry...");
                 BaseLib.Config.ModConfigRegistry.Register(ModId, new AIOTweaksBaseLibConfig());
-                ModLogger.Info("Registered AIOTweaks with BaseLib ModConfigRegistry.");
+                ModLogger.Debug("Registered AIOTweaks with BaseLib ModConfigRegistry.");
             }
             catch (Exception ex)
             {
@@ -181,7 +181,7 @@ public partial class ModEntry : Node
                 ModLogger.Verbose("ModEntry", "Connected to SceneTree.child_order_changed signal.");
             }
 
-            ModLogger.Info($"{ModName} initialized successfully!");
+            ModLogger.Info($"{ModName} v{ModVersion} initialized.");
         }
         catch (Exception ex)
         {
@@ -224,7 +224,7 @@ public partial class ModEntry : Node
 
             if (failureCount == 0)
             {
-                ModLogger.Info($"All {successCount} Harmony patch classes applied successfully.");
+                ModLogger.Debug($"All {successCount} Harmony patch classes applied successfully.");
             }
             else
             {
@@ -249,7 +249,7 @@ public partial class ModEntry : Node
             _modSettingsDialog = new ModSettingsDialog();
             GetTree()?.Root?.CallDeferred("add_child", _modSettingsDialog);
 
-            ModLogger.Info("Debug console and GUI menu overlay attached to scene root.");
+            ModLogger.Debug("Debug console and GUI menu overlay attached to scene root.");
         }
         catch (Exception ex)
         {
@@ -288,7 +288,7 @@ public partial class ModEntry : Node
 
     public void UnloadMod()
     {
-        ModLogger.Info($"Unloading {ModName}...");
+        ModLogger.Debug($"Unloading {ModName}...");
 
         try
         {
@@ -319,7 +319,7 @@ public partial class ModEntry : Node
             ModLogger.Verbose("ModEntry", "Resetting runtime session state...");
             RuntimeStateManager.ResetEngineTimeScale();
             RuntimeStateManager.ResetSessionState();
-            ModLogger.Info($"{ModName} unloaded cleanly.");
+            ModLogger.Debug($"{ModName} unloaded cleanly.");
         }
         catch (Exception ex)
         {

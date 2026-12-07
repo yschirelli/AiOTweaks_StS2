@@ -26,9 +26,9 @@ public static class StatusDirector
     public static bool ApplyStatus(Creature target, string powerId, int amount, Creature? applier = null)
     {
         ModLogger.Verbose("StatusDirector", $"ApplyStatus called: target={(target?.IsPlayer == true ? "Player" : target?.Monster?.Id.Entry ?? target?.GetType().Name)}, powerId='{powerId}', amount={amount}");
-        if (target == null)
+        if (target == null || target.IsDead)
         {
-            ModLogger.Warn("Cannot apply status: target creature is null.");
+            ModLogger.Warn("Cannot apply status: target creature is null or dead.");
             return false;
         }
         if (string.IsNullOrWhiteSpace(powerId))
@@ -42,7 +42,8 @@ public static class StatusDirector
             var canonical = GameHelper.FindCanonicalPowerModel(powerId);
             if (canonical != null)
             {
-                var mutable = canonical.ToMutable(amount);
+                // shortcut: pass 0 so PowerModel.ToMutable does not invoke SetAmount(nonZero) before PowerCmd.Apply attaches Owner
+                var mutable = canonical.ToMutable(0);
                 if (mutable != null)
                 {
                     string typeName = canonical.GetType().Name;
@@ -79,7 +80,8 @@ public static class StatusDirector
     /// </summary>
     public static bool RemoveStatus(Creature target, PowerModel power)
     {
-        if (target == null || power == null) return false;
+        if (target == null || target.IsDead || power == null) return false;
+        if (!GameHelper.GetCreatureActivePowers(target).Contains(power)) return false;
         try
         {
             string pName = power.GetType().Name;
@@ -128,7 +130,8 @@ public static class StatusDirector
     /// </summary>
     public static bool ModifyStatusAmount(Creature target, PowerModel power, int delta, Creature? applier = null)
     {
-        if (target == null || power == null) return false;
+        if (target == null || target.IsDead || power == null) return false;
+        if (!GameHelper.GetCreatureActivePowers(target).Contains(power)) return false;
         try
         {
             if (power.Amount + delta <= 0 && !power.AllowNegative)
@@ -157,6 +160,10 @@ public static class StatusDirector
         {
             ModLogger.Warn($"PowerCmd.Apply failed for '{typeName}': {ex.Message}; fallback to target.ApplyPowerInternal");
             target.ApplyPowerInternal(mutable);
+            if (mutable.Amount != amount)
+            {
+                try { await PowerCmd.ModifyAmount(new BlockingPlayerChoiceContext(), mutable, (decimal)(amount - mutable.Amount), applier, null, false); } catch { }
+            }
         }
 
         ModLogger.Info($"Applied {amount}x status '{displayName}' to {(target.IsPlayer ? "Player" : "Enemy")}.");

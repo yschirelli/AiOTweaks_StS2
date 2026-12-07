@@ -44,8 +44,6 @@ public static partial class GameHelper
     private static readonly PropertyInfo? RunManagerStateProp = typeof(RunManager).GetProperty("State", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
     private static readonly FieldInfo? CombatTrackerStateField = typeof(CombatStateTracker).GetField("_state", BindingFlags.NonPublic | BindingFlags.Instance);
     private static readonly FieldInfo? GoldRewardAmountField = typeof(GoldReward).GetField("<Amount>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance);
-    private static readonly FieldInfo? CreatureCurrentHpField = typeof(Creature).GetField("_currentHp", BindingFlags.NonPublic | BindingFlags.Instance);
-    private static readonly FieldInfo? CreatureMaxHpField = typeof(Creature).GetField("_maxHp", BindingFlags.NonPublic | BindingFlags.Instance);
 
 
     public static void ExecuteConsoleCommand(string command)
@@ -253,7 +251,7 @@ public static partial class GameHelper
                 if (!alreadyCustom)
                 {
                     RunStateIsCustomGameField.SetValue(runState, true);
-                    ModLogger.Info("GameHelper: Switched active RunState to IsCustomGame = true.");
+                    ModLogger.Debug("GameHelper: Switched active RunState to IsCustomGame = true.");
                 }
                 return;
             }
@@ -262,7 +260,7 @@ public static partial class GameHelper
             if (runState.GameMode == GameMode.Standard && Enum.TryParse(typeof(GameMode), "Custom", out var customMode) && customMode != null)
             {
                 RunStateGameModeField?.SetValue(runState, customMode);
-                ModLogger.Info("GameHelper: Switched active RunState to GameMode.Custom.");
+                ModLogger.Debug("GameHelper: Switched active RunState to GameMode.Custom.");
             }
         }
         catch (Exception ex)
@@ -319,6 +317,7 @@ public static partial class GameHelper
         if (AIOTweaks.Hooks.RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks != null)
         {
             AIOTweaks.Hooks.RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks.MaxEnergy = maxEnergy;
+            AIOTweaks.Hooks.RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
             AIOTweaks.Hooks.RunTweaksSaveManager.SaveActiveSnapshot();
         }
 
@@ -653,7 +652,7 @@ public static partial class GameHelper
     {
         if (IsShopMenuOpen())
         {
-            ModLogger.Info("OpenShopMenu: Shop is already open. Toggling closed...");
+            ModLogger.Debug("OpenShopMenu: Shop is already open. Toggling closed...");
             return CloseShopMenu();
         }
 
@@ -678,11 +677,19 @@ public static partial class GameHelper
                 CleanUpShopOverlay(existingLayer, null, null);
             }
 
-            var packed = GD.Load<PackedScene>("res://scenes/rooms/merchant_room.tscn")
-                ?? PreloadManager.Cache?.GetScene("res://scenes/rooms/merchant_room.tscn");
+            PackedScene? packed = null;
+            foreach (string scenePath in new[] { "res://scenes/rooms/standard_merchant_room.tscn", "res://scenes/rooms/merchant_room.tscn" })
+            {
+                if (ResourceLoader.Exists(scenePath))
+                {
+                    packed = GD.Load<PackedScene>(scenePath);
+                }
+                packed ??= PreloadManager.Cache?.GetScene(scenePath);
+                if (packed != null) break;
+            }
             if (packed == null)
             {
-                ModLogger.Error("OpenShopMenu: Could not load res://scenes/rooms/merchant_room.tscn");
+                ModLogger.Error("OpenShopMenu: Could not load standard_merchant_room.tscn or merchant_room.tscn");
                 return false;
             }
 
@@ -1126,7 +1133,7 @@ public static partial class GameHelper
 
                         enemy.SetMaxHpInternal(newMax);
                         enemy.SetCurrentHpInternal(newCurrent);
-                        ModLogger.Info($"RescaleActiveMonstersHp: updated '{enemy.GetType().Name}' HP -> {newCurrent}/{newMax} (x{hpMult:F2})");
+                        ModLogger.Debug($"RescaleActiveMonstersHp: updated '{enemy.GetType().Name}' HP -> {newCurrent}/{newMax} (x{hpMult:F2})");
                     }
                 }
             }
@@ -1290,7 +1297,8 @@ public static partial class GameHelper
                 return true;
             }
 
-            return GetActivePlayer()?.PlayerCombatState != null;
+            // PlayerCombatState remains non-null after combat ends, so do not use it as a combat indicator.
+            return false;
         }
         catch (Exception ex)
         {

@@ -58,20 +58,6 @@ public sealed class ActiveRunTweaksSnapshot
     [JsonPropertyName("preRunTweaks")]
     public PreRunTweaksConfig PreRunTweaks { get; set; } = new();
 
-    public ActiveRunTweaksSnapshot Clone()
-    {
-        return new ActiveRunTweaksSnapshot
-        {
-            ProfileId = ProfileId,
-            StartTime = StartTime,
-            RunSeed = RunSeed,
-            IsCustom = IsCustom,
-            EndlessLoopCount = EndlessLoopCount,
-            SavedAtUtc = SavedAtUtc,
-            PreRunTweaks = ClonePreRunTweaks(PreRunTweaks)
-        };
-    }
-
     public static PreRunTweaksConfig ClonePreRunTweaks(PreRunTweaksConfig source)
     {
         return source?.Clone() ?? new PreRunTweaksConfig();
@@ -137,7 +123,7 @@ public static class RunTweaksSaveManager
                     {
                         ActiveSnapshot = loaded;
                         RuntimeStateManager.CurrentEndlessLoopCount = loaded.EndlessLoopCount;
-                        ModLogger.Info($"RunTweaksSaveManager: Loaded persisted active run snapshot for profile {profileId} (IsCustom={loaded.IsCustom}, RoomCount={loaded.PreRunTweaks.MapRoomCount}, Endless={loaded.PreRunTweaks.EndlessMode.Enabled}, Loop={loaded.EndlessLoopCount})");
+                        ModLogger.Debug($"RunTweaksSaveManager: Loaded persisted active run snapshot for profile {profileId} (IsCustom={loaded.IsCustom}, RoomCount={loaded.PreRunTweaks.MapRoomCount}, Endless={loaded.PreRunTweaks.EndlessMode.Enabled}, Loop={loaded.EndlessLoopCount})");
                         return true;
                     }
                 }
@@ -167,7 +153,7 @@ public static class RunTweaksSaveManager
                 string tmpPath = path + ".tmp";
                 File.WriteAllText(tmpPath, json);
                 File.Move(tmpPath, path, overwrite: true);
-                ModLogger.Info($"RunTweaksSaveManager: Saved active run tweaks snapshot to {path}");
+                ModLogger.Debug($"RunTweaksSaveManager: Saved active run tweaks snapshot to {path}");
             }
             catch (Exception ex)
             {
@@ -198,14 +184,14 @@ public static class RunTweaksSaveManager
         RuntimeStateManager.CurrentEndlessLoopCount = 0;
         RuntimeStateManager.FreeMapNavigationEnabled = snapshot.PreRunTweaks.FreeMapNavigation;
         PauseMenuHooks.ResetDeadRunCheckCache();
-        MapGenerationHooks.ResetEventVisitCounts();
+        EndlessModeHooks.ResetEventVisitCounts();
         SaveActiveSnapshot();
 
 #if DEBUG
         AIOTweaks.Core.Diagnostics.RunDiagnosticLogger.StartRunSession(runState, snapshot, ConfigManager.Current);
 #endif
 
-        ModLogger.Info($"RunTweaksSaveManager: Started NEW run snapshot (Profile={profileId}, IsCustom={isCustom}, RoomCount={snapshot.PreRunTweaks.MapRoomCount}, Endless={snapshot.PreRunTweaks.EndlessMode.Enabled})");
+        ModLogger.Debug($"RunTweaksSaveManager: Started NEW run snapshot (Profile={profileId}, IsCustom={isCustom}, RoomCount={snapshot.PreRunTweaks.MapRoomCount}, Endless={snapshot.PreRunTweaks.EndlessMode.Enabled})");
     }
 
     public static void LoadSavedRun(RunState runState, MegaCrit.Sts2.Core.Saves.SerializableRun? save)
@@ -231,7 +217,7 @@ public static class RunTweaksSaveManager
         {
             // If no custom snapshot was saved on disk for this run, the run was started as a vanilla default run.
             // Create a clean default snapshot so pending modified menu tweaks do NOT contaminate this existing run.
-            ModLogger.Info($"RunTweaksSaveManager: No custom snapshot found on disk for profile {profileId}. Binding clean default snapshot (GameMode.Standard).");
+            ModLogger.Debug($"RunTweaksSaveManager: No custom snapshot found on disk for profile {profileId}. Binding clean default snapshot (GameMode.Standard).");
             ActiveSnapshot = new ActiveRunTweaksSnapshot
             {
                 ProfileId = profileId,
@@ -249,7 +235,7 @@ public static class RunTweaksSaveManager
             RuntimeStateManager.FreeMapNavigationEnabled = ActiveSnapshot.PreRunTweaks.FreeMapNavigation;
         }
         PauseMenuHooks.ResetDeadRunCheckCache();
-        MapGenerationHooks.ResetEventVisitCounts();
+        EndlessModeHooks.ResetEventVisitCounts();
 
 #if DEBUG
         AIOTweaks.Core.Diagnostics.RunDiagnosticLogger.StartRunSession(runState, ActiveSnapshot, ConfigManager.Current);
@@ -259,7 +245,7 @@ public static class RunTweaksSaveManager
     public static void ClearActiveRun(string reason)
     {
         int profileId = ActiveSnapshot?.ProfileId ?? GetCurrentProfileId();
-        ModLogger.Info($"RunTweaksSaveManager: Clearing active run snapshot (Reason: {reason}, Profile: {profileId}).");
+        ModLogger.Debug($"RunTweaksSaveManager: Clearing active run snapshot (Reason: {reason}, Profile: {profileId}).");
 
 #if DEBUG
         AIOTweaks.Core.Diagnostics.RunDiagnosticLogger.CloseRunSession(reason);
@@ -268,7 +254,7 @@ public static class RunTweaksSaveManager
         ActiveSnapshot = null;
         RuntimeStateManager.CurrentEndlessLoopCount = 0;
         RuntimeStateManager.FreeMapNavigationEnabled = false;
-        MapGenerationHooks.ResetEventVisitCounts();
+        EndlessModeHooks.ResetEventVisitCounts();
 
         lock (FileLock)
         {
@@ -308,7 +294,7 @@ public static class RunTweaksSaveManager
             ActiveSnapshot.EndlessLoopCount++;
             RuntimeStateManager.CurrentEndlessLoopCount = ActiveSnapshot.EndlessLoopCount;
             SaveActiveSnapshot();
-            ModLogger.Info($"RunTweaksSaveManager: Endless loop incremented to {ActiveSnapshot.EndlessLoopCount} (Scaling factor: {Math.Pow(ActiveSnapshot.PreRunTweaks.EndlessMode.EnemyScalingMultiplier, ActiveSnapshot.EndlessLoopCount):F2}x)");
+            ModLogger.Debug($"RunTweaksSaveManager: Endless loop incremented to {ActiveSnapshot.EndlessLoopCount} (Scaling factor: {Math.Pow(ActiveSnapshot.PreRunTweaks.EndlessMode.EnemyScalingMultiplier, ActiveSnapshot.EndlessLoopCount):F2}x)");
         }
         else
         {
@@ -346,7 +332,7 @@ public static class RunTweaksSaveManager
             ActiveSnapshot.PreRunTweaks.FreeMapNavigation = enabled;
             SaveActiveSnapshot();
         }
-        ModLogger.Info($"RunTweaksSaveManager: FreeMapNavigation set to {enabled} (ActiveSnapshot={(ActiveSnapshot != null ? "updated" : "none")})");
+        ModLogger.Debug($"RunTweaksSaveManager: FreeMapNavigation set to {enabled} (ActiveSnapshot={(ActiveSnapshot != null ? "updated" : "none")})");
     }
 
     public static PreRunTweaksConfig GetEffectivePreRunTweaks()
@@ -363,4 +349,21 @@ public static class RunTweaksSaveManager
     public static bool AreMapTweaksModified() => IsMapTweakModified(GetEffectivePreRunTweaks());
 
     public static bool IsRunActiveAndCustom() => ActiveSnapshot?.IsCustom == true;
+
+    /// <summary>
+    /// Marks the active run (both RunState and ActiveSnapshot) as Custom when a gameplay tweak
+    /// is enabled or modified mid-run so achievements/leaderboards are guarded consistently.
+    /// </summary>
+    public static void EnsureActiveRunMarkedCustomIfNeeded()
+    {
+        GameHelper.EnsureCustomRunMode();
+        if (ActiveSnapshot == null || ActiveSnapshot.IsCustom)
+        {
+            return;
+        }
+
+        ActiveSnapshot.IsCustom = true;
+        SaveActiveSnapshot();
+        ModLogger.Debug("RunTweaksSaveManager: Marked active run snapshot as Custom due to live tweak modification.");
+    }
 }

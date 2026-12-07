@@ -25,6 +25,9 @@ public partial class ModSettingsDialog : CanvasLayer
         subTabs.AddChild(BuildAvailablePotionsSubTab());
         subTabs.AddChild(BuildActivePotionsSubTab());
 
+        subTabs.SetTabIcon(0, ModIcons.Get("catalog", new Color(0.45f, 0.95f, 0.65f)));
+        subTabs.SetTabIcon(1, ModIcons.Get("potion", new Color(0.45f, 0.95f, 0.65f)));
+
         AttachTabAnimations(subTabs, new Color(0.4f, 0.8f, 1f, 0.95f));
 
         subTabs.TabChanged += (subTabIdx) => RefreshRealTimePotionTabs();
@@ -164,11 +167,7 @@ public partial class ModSettingsDialog : CanvasLayer
                 CustomMinimumSize = new Vector2(36, 32)
             };
             string capturedId = potion.TypeName;
-            addBtn.Pressed += () =>
-            {
-                PotionDirector.AddPotion(capturedId);
-                RefreshRealTimePotionTabs();
-            };
+            addBtn.Pressed += () => PotionDirector.AddPotion(capturedId);
             hCardBox.AddChild(addBtn);
 
             card.AddChild(hCardBox);
@@ -235,19 +234,22 @@ public partial class ModSettingsDialog : CanvasLayer
         {
             if (_isLoadingSettings) return;
             PotionDirector.SetMaxPotionSlots((int)val);
-            RefreshRealTimePotionTabs();
         };
         topBarBox.AddChild(_potionSlotsSpin);
 
-        var clearAllBtn = new Button { Text = " Discard All " };
-        clearAllBtn.Pressed += () =>
+        var clearAllBtn = new Button
         {
-            PotionDirector.ClearAllPotions();
-            RefreshRealTimePotionTabs();
+            Text = "Discard All",
+            Icon = ModIcons.Get("delete", new Color(1f, 0.45f, 0.45f))
         };
+        clearAllBtn.Pressed += () => PotionDirector.ClearAllPotions();
         topBarBox.AddChild(clearAllBtn);
 
-        var refreshBtn = new Button { Text = " Refresh " };
+        var refreshBtn = new Button
+        {
+            Text = "Refresh",
+            Icon = ModIcons.Get("refresh", new Color(0.55f, 0.85f, 1f))
+        };
         refreshBtn.Pressed += RefreshRealTimePotionTabs;
         topBarBox.AddChild(refreshBtn);
 
@@ -447,11 +449,7 @@ public partial class ModSettingsDialog : CanvasLayer
                     CustomMinimumSize = new Vector2(80, 32)
                 };
                 var capturedPotion = potion;
-                discardBtn.Pressed += () =>
-                {
-                    PotionDirector.RemovePotion(capturedPotion);
-                    RefreshRealTimePotionTabs();
-                };
+                discardBtn.Pressed += () => PotionDirector.RemovePotion(capturedPotion);
                 slotHBox.AddChild(discardBtn);
             }
             else

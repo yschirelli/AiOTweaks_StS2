@@ -46,8 +46,6 @@ public static class ModLogger
     private static string? _lastRawMessage;
     private static LogLevel _lastLogLevel = LogLevel.Debug;
     private static int _repeatCount = 0;
-    private static DateTime _firstOccurrenceTime = DateTime.MinValue;
-    private static DateTime _lastOccurrenceTime = DateTime.MinValue;
     private static readonly System.Threading.Timer _quietTimer = new(OnQuietTimerExpired, null, Timeout.Infinite, Timeout.Infinite);
 
 #if DEBUG
@@ -241,7 +239,6 @@ public static class ModLogger
                 if (isDuplicate)
                 {
                     _repeatCount++;
-                    _lastOccurrenceTime = now;
 
                     // Periodic heartbeat threshold for massive floods (e.g. every 100 repeats)
                     if (_repeatCount % LagHeartbeatInterval == 0)
@@ -276,8 +273,6 @@ public static class ModLogger
                     _lastRawMessage = message;
                     _lastLogLevel = level;
                     _repeatCount = 1;
-                    _firstOccurrenceTime = now;
-                    _lastOccurrenceTime = now;
 
                     try
                     {

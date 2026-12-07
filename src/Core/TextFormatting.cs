@@ -172,4 +172,37 @@ public static partial class TextFormatting
 
         return text;
     }
+
+    public static string ConvertPascalToScreamingSnake(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return "";
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < input.Length; i++)
+        {
+            char c = input[i];
+            if (char.IsUpper(c) && i > 0 && input[i - 1] != '_' && !char.IsUpper(input[i - 1]))
+            {
+                sb.Append('_');
+            }
+            sb.Append(char.ToUpperInvariant(c));
+        }
+        return sb.ToString();
+    }
+
+    public static string FormatPascalOrSnakeToWords(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return "";
+        string noPrefix = input.Replace('_', ' ');
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < noPrefix.Length; i++)
+        {
+            char c = noPrefix[i];
+            if (char.IsUpper(c) && i > 0 && noPrefix[i - 1] != ' ' && !char.IsUpper(noPrefix[i - 1]))
+            {
+                sb.Append(' ');
+            }
+            sb.Append(c);
+        }
+        return System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(sb.ToString().ToLowerInvariant());
+    }
 }

@@ -8,6 +8,8 @@ using AIOTweaks.Core.Logging;
 using AIOTweaks.Core.State;
 using AIOTweaks.Cheats;
 using AIOTweaks.Hooks;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 
@@ -28,6 +30,10 @@ public partial class ModSettingsDialog : CanvasLayer
         subTabs.AddChild(BuildCombatCheatsSubTab());
         subTabs.AddChild(BuildPlayerStatusSubTab());
         subTabs.AddChild(BuildEnemyStatusSubTab());
+
+        subTabs.SetTabIcon(0, ModIcons.Get("cheats", new Color(1f, 0.72f, 0.35f)));
+        subTabs.SetTabIcon(1, ModIcons.Get("shield", new Color(0.45f, 0.95f, 0.65f)));
+        subTabs.SetTabIcon(2, ModIcons.Get("skull", new Color(1f, 0.45f, 0.45f)));
 
         AttachTabAnimations(subTabs, new Color(1f, 0.5f, 0.4f, 0.95f));
 
@@ -139,15 +145,17 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var killAllBtn = new Button
         {
-            Text = " Kill All Enemies ",
-            Modulate = new Color(1f, 0.75f, 0.75f),
+            Text = "Kill All Enemies",
+            Icon = ModIcons.Get("skull", new Color(1f, 0.45f, 0.45f)),
+            Modulate = new Color(1f, 0.82f, 0.82f),
             CustomMinimumSize = new Vector2(190, 34)
         };
         killAllBtn.Pressed += CombatDirector.KillAllEnemies;
 
         var endTurnBtn = new Button
         {
-            Text = " End Turn ",
+            Text = "End Turn",
+            Icon = ModIcons.Get("endturn", new Color(0.75f, 0.85f, 1f)),
             CustomMinimumSize = new Vector2(140, 34)
         };
         endTurnBtn.Pressed += CombatDirector.EndTurn;
@@ -247,7 +255,12 @@ public partial class ModSettingsDialog : CanvasLayer
         var channelCountSpin = new SpinBox { MinValue = 1, MaxValue = 20, Step = 1, Value = 1, CustomMinimumSize = new Vector2(80, 0) }.MakeNumericOnly();
         channelRow.AddChild(channelCountSpin);
 
-        var channelOrbBtn = new Button { Text = " Channel ", CustomMinimumSize = new Vector2(110, 32) };
+        var channelOrbBtn = new Button
+        {
+            Text = "Channel",
+            Icon = ModIcons.Get("bolt", new Color(0.35f, 0.85f, 1f)),
+            CustomMinimumSize = new Vector2(115, 32)
+        };
         channelOrbBtn.Pressed += () =>
         {
             if (_orbSelectOption == null || _orbSelectOption.ItemCount == 0 || _orbSelectOption.Selected < 0) return;
@@ -281,14 +294,20 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         evokeRow.AddChild(keepOrbCheck);
 
-        var evokeNextBtn = new Button { Text = " Evoke Next ", CustomMinimumSize = new Vector2(115, 32) };
+        var evokeNextBtn = new Button
+        {
+            Text = "Evoke Next",
+            Icon = ModIcons.Get("bolt", new Color(1f, 0.82f, 0.35f)),
+            CustomMinimumSize = new Vector2(125, 32)
+        };
         evokeNextBtn.Pressed += () => CombatDirector.EvokeNextOrb((int)evokeCountSpin.Value, keepOrbCheck.ButtonPressed);
         evokeRow.AddChild(evokeNextBtn);
 
         var evokeAllBtn = new Button
         {
-            Text = " Evoke All ",
-            CustomMinimumSize = new Vector2(115, 32),
+            Text = "Evoke All",
+            Icon = ModIcons.Get("bolt", new Color(1f, 0.62f, 0.30f)),
+            CustomMinimumSize = new Vector2(120, 32),
             TooltipText = "Evoke all channeled orbs"
         };
         evokeAllBtn.Pressed += () => CombatDirector.EvokeAllOrbs((int)evokeCountSpin.Value);
@@ -323,14 +342,17 @@ public partial class ModSettingsDialog : CanvasLayer
         var activeTitle = new Label { Text = "Player Powers:", Modulate = new Color(0.4f, 0.95f, 0.6f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         activeTopBar.AddChild(activeTitle);
 
-        var clearAllPlayerPowersBtn = new Button { Text = " Clear All " };
+        var clearAllPlayerPowersBtn = new Button
+        {
+            Text = "Clear All",
+            Icon = ModIcons.Get("delete", new Color(1f, 0.45f, 0.45f))
+        };
         clearAllPlayerPowersBtn.Pressed += () =>
         {
             var player = GameHelper.GetActivePlayer();
             if (player?.Creature != null)
             {
                 StatusDirector.ClearAllStatuses(player.Creature);
-                RefreshRealTimeStatusTabs();
             }
         };
         activeTopBar.AddChild(clearAllPlayerPowersBtn);
@@ -347,172 +369,23 @@ public partial class ModSettingsDialog : CanvasLayer
 
         vbox.AddChild(CreateSectionCard("Active Powers", activeBox, new Color(0.4f, 0.85f, 1f)));
 
-        var applyBox = new VBoxContainer();
-        applyBox.AddThemeConstantOverride("separation", 8);
-
-        var filterRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        filterRow.AddThemeConstantOverride("separation", 8);
-
-        var searchInput = new LineEdit
-        {
-            PlaceholderText = "Search statuses...",
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            ClearButtonEnabled = true
-        };
-        filterRow.AddChild(searchInput);
-
-        var typeOption = new OptionButton { CustomMinimumSize = new Vector2(130, 0) };
-        typeOption.AddItem("All", 0);
-        typeOption.AddItem("Buffs", 1);
-        typeOption.AddItem("Debuffs", 2);
-        filterRow.AddChild(typeOption);
-
-        var amountRow = new HBoxContainer();
-        amountRow.AddChild(new Label { Text = "Amount: " });
-        _playerStatusAmountSpin = new SpinBox { MinValue = 1, MaxValue = 999, Step = 1, Value = 1, CustomMinimumSize = new Vector2(85, 0) }.MakeNumericOnly();
-        amountRow.AddChild(_playerStatusAmountSpin);
-        filterRow.AddChild(amountRow);
-
-        applyBox.AddChild(filterRow);
-
-        var statusScroll = new ScrollContainer
-        {
-            CustomMinimumSize = new Vector2(0, 260),
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
-        };
-        applyBox.AddChild(statusScroll);
-
-        var grid = new GridContainer
-        {
-            Columns = 4,
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
-        };
-        grid.AddThemeConstantOverride("h_separation", 8);
-        grid.AddThemeConstantOverride("v_separation", 8);
-        statusScroll.AddChild(grid);
-
-        _availablePlayerStatusEntries.Clear();
-        var allPowers = GameHelper.GetAllPowerInfos();
-
-        foreach (var power in allPowers)
-        {
-            var card = new FormattedTooltipPanel { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-            var cardStyle = new StyleBoxFlat
-            {
-                BgColor = new Color(0.11f, 0.13f, 0.17f, 0.95f),
-                BorderColor = GameHelper.GetPowerTypeColor(power.Type) * 0.65f,
-                BorderWidthLeft = 1,
-                BorderWidthRight = 1,
-                BorderWidthTop = 1,
-                BorderWidthBottom = 1,
-                CornerRadiusTopLeft = 4,
-                CornerRadiusTopRight = 4,
-                CornerRadiusBottomLeft = 4,
-                CornerRadiusBottomRight = 4,
-                ContentMarginLeft = 6,
-                ContentMarginRight = 6,
-                ContentMarginTop = 6,
-                ContentMarginBottom = 6
-            };
-            card.AddThemeStyleboxOverride("panel", cardStyle);
-
-            var hCardBox = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-            hCardBox.AddThemeConstantOverride("separation", 6);
-
-            var iconTex = GameHelper.GetPowerIcon(power.CanonicalInstance);
-            if (iconTex != null)
-            {
-                var iconRect = new TextureRect
-                {
-                    Texture = iconTex,
-                    CustomMinimumSize = new Vector2(28, 28),
-                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                    StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                    MouseFilter = Control.MouseFilterEnum.Pass
-                };
-                hCardBox.AddChild(iconRect);
-            }
-
-            var textVBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Pass };
-            string fullTooltip = GameHelper.GetPowerFullTooltip(power.CanonicalInstance);
-            card.TooltipText = fullTooltip;
-
-            var titleLbl = new FormattedTooltipLabel
-            {
-                Text = power.DisplayName,
-                Modulate = GameHelper.GetPowerTypeColor(power.Type),
-                ClipText = true,
-                CustomMinimumSize = new Vector2(90, 0),
-                TooltipText = fullTooltip
-            };
-            textVBox.AddChild(titleLbl);
-
-            var metaLbl = new Label
-            {
-                Text = power.Type.ToString(),
-                Modulate = new Color(0.6f, 0.65f, 0.72f, 0.8f),
-                ClipText = true,
-                MouseFilter = Control.MouseFilterEnum.Pass
-            };
-            textVBox.AddChild(metaLbl);
-
-            hCardBox.AddChild(textVBox);
-
-            var applyBtn = new Button
-            {
-                Text = " + ",
-                TooltipText = $"Apply {power.DisplayName}",
-                CustomMinimumSize = new Vector2(34, 28)
-            };
-            string capturedId = power.TypeName;
-            applyBtn.Pressed += () =>
+        vbox.AddChild(BuildStatusCatalogSection(
+            isEnemy: false,
+            _availablePlayerStatusEntries,
+            out _playerStatusAmountSpin,
+            (powerId, amt) =>
             {
                 var player = GameHelper.GetActivePlayer();
                 if (player?.Creature != null)
                 {
-                    int amt = _playerStatusAmountSpin != null ? (int)_playerStatusAmountSpin.Value : 1;
-                    StatusDirector.ApplyStatus(player.Creature, capturedId, amt);
-                    RefreshRealTimeStatusTabs();
+                    StatusDirector.ApplyStatus(player.Creature, powerId, amt);
                 }
                 else
                 {
-                    int amt = _playerStatusAmountSpin != null ? (int)_playerStatusAmountSpin.Value : 1;
-                    GameHelper.ExecuteConsoleCommand($"power {capturedId} {amt}");
+                    GameHelper.ExecuteConsoleCommand($"power {powerId} {amt}");
                     RefreshRealTimeStatusTabs();
                 }
-            };
-            hCardBox.AddChild(applyBtn);
-
-            card.AddChild(hCardBox);
-            grid.AddChild(card);
-
-            _availablePlayerStatusEntries.Add(new ItemEntry(power.TypeName, power.DisplayName, card, titleLbl, power.Type.ToString(), power.Description));
-        }
-
-        void ApplyFilter()
-        {
-            string query = searchInput.Text.Trim();
-            int typeIdx = typeOption.Selected;
-
-            foreach (var entry in _availablePlayerStatusEntries)
-            {
-                bool matchesQuery = string.IsNullOrEmpty(query) ||
-                    entry.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                    entry.Id.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                    (!string.IsNullOrEmpty(entry.Description) && entry.Description.Contains(query, StringComparison.OrdinalIgnoreCase));
-
-                bool matchesType = typeIdx == 0 ||
-                    (typeIdx == 1 && entry.Rarity.Equals("Buff", StringComparison.OrdinalIgnoreCase)) ||
-                    (typeIdx == 2 && entry.Rarity.Equals("Debuff", StringComparison.OrdinalIgnoreCase));
-
-                entry.Card.Visible = matchesQuery && matchesType;
-            }
-        }
-
-        searchInput.TextChanged += _ => ApplyFilter();
-        typeOption.ItemSelected += _ => ApplyFilter();
-
-        vbox.AddChild(CreateSectionCard("Apply Status", applyBox, new Color(0.45f, 0.95f, 0.65f)));
+            }));
 
         return scroll;
     }
@@ -547,7 +420,8 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var killEnemyBtn = new Button 
         { 
-            Text = " Kill ", 
+            Text = "Kill",
+            Icon = ModIcons.Get("skull", new Color(1f, 0.45f, 0.45f)),
             TooltipText = "Kill selected enemy (or all)",
             CustomMinimumSize = new Vector2(160, 0)
         };
@@ -581,7 +455,11 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         topBar.AddChild(killEnemyBtn);
 
-        var clearAllEnemyPowersBtn = new Button { Text = " Clear Statuses " };
+        var clearAllEnemyPowersBtn = new Button
+        {
+            Text = "Clear Statuses",
+            Icon = ModIcons.Get("delete", new Color(1f, 0.45f, 0.45f))
+        };
         clearAllEnemyPowersBtn.Pressed += () =>
         {
             var enemies = GameHelper.GetActiveCombatEnemies();
@@ -607,7 +485,6 @@ public partial class ModSettingsDialog : CanvasLayer
                         }
                     }
                 }
-                RefreshRealTimeStatusTabs();
             }
         };
         topBar.AddChild(clearAllEnemyPowersBtn);
@@ -672,6 +549,50 @@ public partial class ModSettingsDialog : CanvasLayer
 
         vbox.AddChild(CreateSectionCard("Target Enemy", activeBox, new Color(1f, 0.55f, 0.45f)));
 
+        vbox.AddChild(BuildStatusCatalogSection(
+            isEnemy: true,
+            _availableEnemyStatusEntries,
+            out _enemyStatusAmountSpin,
+            (powerId, amt) =>
+            {
+                var enemies = GameHelper.GetActiveCombatEnemies();
+                if (enemies != null && enemies.Count > 0)
+                {
+                    int selected = _enemyOptionButton?.Selected ?? 0;
+                    if (selected <= 0)
+                    {
+                        foreach (var enemy in enemies)
+                        {
+                            if (enemy != null && !enemy.IsDead)
+                            {
+                                StatusDirector.ApplyStatus(enemy, powerId, amt);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        int enemyIdx = selected - 1;
+                        if (enemyIdx >= 0 && enemyIdx < enemies.Count)
+                        {
+                            var target = enemies[enemyIdx];
+                            if (target != null && !target.IsDead)
+                            {
+                                StatusDirector.ApplyStatus(target, powerId, amt);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    ModLogger.Warn("Cannot apply enemy status effect: no active combat enemies.");
+                }
+            }));
+
+        return scroll;
+    }
+
+    private Control BuildStatusCatalogSection(bool isEnemy, List<ItemEntry> targetEntries, out SpinBox amountSpin, Action<string, int> onApply)
+    {
         var applyBox = new VBoxContainer();
         applyBox.AddThemeConstantOverride("separation", 8);
 
@@ -686,16 +607,19 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         filterRow.AddChild(searchInput);
 
+        string firstType = isEnemy ? "Debuff" : "Buff";
+        string secondType = isEnemy ? "Buff" : "Debuff";
         var typeOption = new OptionButton { CustomMinimumSize = new Vector2(130, 0) };
         typeOption.AddItem("All", 0);
-        typeOption.AddItem("Debuffs", 1);
-        typeOption.AddItem("Buffs", 2);
+        typeOption.AddItem(isEnemy ? "Debuffs" : "Buffs", 1);
+        typeOption.AddItem(isEnemy ? "Buffs" : "Debuffs", 2);
         filterRow.AddChild(typeOption);
 
         var amountRow = new HBoxContainer();
         amountRow.AddChild(new Label { Text = "Amount: " });
-        _enemyStatusAmountSpin = new SpinBox { MinValue = 1, MaxValue = 999, Step = 1, Value = 1, CustomMinimumSize = new Vector2(85, 0) }.MakeNumericOnly();
-        amountRow.AddChild(_enemyStatusAmountSpin);
+        var localAmountSpin = new SpinBox { MinValue = 1, MaxValue = 999, Step = 1, Value = 1, CustomMinimumSize = new Vector2(85, 0) }.MakeNumericOnly();
+        amountSpin = localAmountSpin;
+        amountRow.AddChild(localAmountSpin);
         filterRow.AddChild(amountRow);
 
         applyBox.AddChild(filterRow);
@@ -716,7 +640,7 @@ public partial class ModSettingsDialog : CanvasLayer
         grid.AddThemeConstantOverride("v_separation", 8);
         statusScroll.AddChild(grid);
 
-        _availableEnemyStatusEntries.Clear();
+        targetEntries.Clear();
         var allPowers = GameHelper.GetAllPowerInfos();
 
         foreach (var power in allPowers)
@@ -790,49 +714,13 @@ public partial class ModSettingsDialog : CanvasLayer
                 CustomMinimumSize = new Vector2(34, 28)
             };
             string capturedId = power.TypeName;
-            applyBtn.Pressed += () =>
-            {
-                var enemies = GameHelper.GetActiveCombatEnemies();
-                int amt = _enemyStatusAmountSpin != null ? (int)_enemyStatusAmountSpin.Value : 1;
-
-                if (enemies != null && enemies.Count > 0)
-                {
-                    int selected = _enemyOptionButton?.Selected ?? 0;
-                    if (selected <= 0)
-                    {
-                        foreach (var enemy in enemies)
-                        {
-                            if (enemy != null && !enemy.IsDead)
-                            {
-                                StatusDirector.ApplyStatus(enemy, capturedId, amt);
-                            }
-                        }
-                    }
-                    else
-                    {
-                        int enemyIdx = selected - 1;
-                        if (enemyIdx >= 0 && enemyIdx < enemies.Count)
-                        {
-                            var target = enemies[enemyIdx];
-                            if (target != null && !target.IsDead)
-                            {
-                                StatusDirector.ApplyStatus(target, capturedId, amt);
-                            }
-                        }
-                    }
-                    RefreshRealTimeStatusTabs();
-                }
-                else
-                {
-                    ModLogger.Warn("Cannot apply enemy status effect: no active combat enemies.");
-                }
-            };
+            applyBtn.Pressed += () => onApply(capturedId, (int)localAmountSpin.Value);
             hCardBox.AddChild(applyBtn);
 
             card.AddChild(hCardBox);
             grid.AddChild(card);
 
-            _availableEnemyStatusEntries.Add(new ItemEntry(power.TypeName, power.DisplayName, card, titleLbl, power.Type.ToString(), power.Description));
+            targetEntries.Add(new ItemEntry(power.TypeName, power.DisplayName, card, titleLbl, power.Type.ToString(), power.Description));
         }
 
         void ApplyFilter()
@@ -840,7 +728,7 @@ public partial class ModSettingsDialog : CanvasLayer
             string query = searchInput.Text.Trim();
             int typeIdx = typeOption.Selected;
 
-            foreach (var entry in _availableEnemyStatusEntries)
+            foreach (var entry in targetEntries)
             {
                 bool matchesQuery = string.IsNullOrEmpty(query) ||
                     entry.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
@@ -848,8 +736,8 @@ public partial class ModSettingsDialog : CanvasLayer
                     (!string.IsNullOrEmpty(entry.Description) && entry.Description.Contains(query, StringComparison.OrdinalIgnoreCase));
 
                 bool matchesType = typeIdx == 0 ||
-                    (typeIdx == 1 && entry.Rarity.Equals("Debuff", StringComparison.OrdinalIgnoreCase)) ||
-                    (typeIdx == 2 && entry.Rarity.Equals("Buff", StringComparison.OrdinalIgnoreCase));
+                    (typeIdx == 1 && entry.Rarity.Equals(firstType, StringComparison.OrdinalIgnoreCase)) ||
+                    (typeIdx == 2 && entry.Rarity.Equals(secondType, StringComparison.OrdinalIgnoreCase));
 
                 entry.Card.Visible = matchesQuery && matchesType;
             }
@@ -858,9 +746,8 @@ public partial class ModSettingsDialog : CanvasLayer
         searchInput.TextChanged += _ => ApplyFilter();
         typeOption.ItemSelected += _ => ApplyFilter();
 
-        vbox.AddChild(CreateSectionCard("Apply Status", applyBox, new Color(1f, 0.45f, 0.45f)));
-
-        return scroll;
+        var sectionColor = isEnemy ? new Color(1f, 0.45f, 0.45f) : new Color(0.45f, 0.95f, 0.65f);
+        return CreateSectionCard("Apply Status", applyBox, sectionColor);
     }
 
     private void RefreshRealTimeStatusTabs()
@@ -881,100 +768,8 @@ public partial class ModSettingsDialog : CanvasLayer
             {
                 foreach (var power in powers)
                 {
-                    if (power == null) continue;
-
-                    var card = new FormattedTooltipPanel { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-                    var cardStyle = new StyleBoxFlat
-                    {
-                        BgColor = new Color(0.12f, 0.15f, 0.20f, 0.95f),
-                        BorderColor = GameHelper.GetPowerTypeColor(power.Type) * 0.8f,
-                        BorderWidthLeft = 2,
-                        BorderWidthRight = 1,
-                        BorderWidthTop = 1,
-                        BorderWidthBottom = 1,
-                        CornerRadiusTopLeft = 4,
-                        CornerRadiusTopRight = 4,
-                        CornerRadiusBottomLeft = 4,
-                        CornerRadiusBottomRight = 4,
-                        ContentMarginLeft = 8,
-                        ContentMarginRight = 8,
-                        ContentMarginTop = 6,
-                        ContentMarginBottom = 6
-                    };
-                    card.AddThemeStyleboxOverride("panel", cardStyle);
-
-                    var hBox = new HBoxContainer();
-                    hBox.AddThemeConstantOverride("separation", 8);
-
-                    var iconTex = GameHelper.GetPowerIcon(power);
-                    if (iconTex != null)
-                    {
-                        var iconRect = new TextureRect
-                        {
-                            Texture = iconTex,
-                            CustomMinimumSize = new Vector2(28, 28),
-                            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                            MouseFilter = Control.MouseFilterEnum.Pass
-                        };
-                        hBox.AddChild(iconRect);
-                    }
-
-                    var textVBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Pass };
-                    string fullTooltip = GameHelper.GetPowerFullTooltip(power);
-                    card.TooltipText = fullTooltip;
-
-                    string rawTitle = power.Title?.GetFormattedText() ?? "";
-                    string title = !string.IsNullOrWhiteSpace(rawTitle) ? GameHelper.CleanBbCode(rawTitle) : power.GetType().Name;
-
-                    var titleLbl = new FormattedTooltipLabel
-                    {
-                        Text = $"{title} ({power.Amount})",
-                        Modulate = GameHelper.GetPowerTypeColor(power.Type),
-                        ClipText = true,
-                        CustomMinimumSize = new Vector2(90, 0),
-                        TooltipText = fullTooltip
-                    };
-                    textVBox.AddChild(titleLbl);
-
-                    hBox.AddChild(textVBox);
-
-                    var minusBtn = new Button { Text = " -1 ", CustomMinimumSize = new Vector2(30, 26) };
-                    var capturedPower = power;
-                    minusBtn.Pressed += () =>
-                    {
-                        if (player?.Creature != null)
-                        {
-                            StatusDirector.ModifyStatusAmount(player.Creature, capturedPower, -1);
-                            RefreshRealTimeStatusTabs();
-                        }
-                    };
-                    hBox.AddChild(minusBtn);
-
-                    var plusBtn = new Button { Text = " +1 ", CustomMinimumSize = new Vector2(30, 26) };
-                    plusBtn.Pressed += () =>
-                    {
-                        if (player?.Creature != null)
-                        {
-                            StatusDirector.ModifyStatusAmount(player.Creature, capturedPower, +1);
-                            RefreshRealTimeStatusTabs();
-                        }
-                    };
-                    hBox.AddChild(plusBtn);
-
-                    var removeBtn = new Button { Text = " X ", TooltipText = "Remove", CustomMinimumSize = new Vector2(28, 26) };
-                    removeBtn.Pressed += () =>
-                    {
-                        if (player?.Creature != null)
-                        {
-                            StatusDirector.RemoveStatus(player.Creature, capturedPower);
-                            RefreshRealTimeStatusTabs();
-                        }
-                    };
-                    hBox.AddChild(removeBtn);
-
-                    card.AddChild(hBox);
-                    _playerActiveStatusesGrid.AddChild(card);
+                    if (power == null || player?.Creature == null) continue;
+                    _playerActiveStatusesGrid.AddChild(BuildActiveStatusCard(player.Creature, power));
                 }
             }
             else
@@ -1113,93 +908,7 @@ public partial class ModSettingsDialog : CanvasLayer
                 {
                     if (power == null) continue;
                     totalDisplayed++;
-
-                    var card = new FormattedTooltipPanel { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-                    var cardStyle = new StyleBoxFlat
-                    {
-                        BgColor = new Color(0.12f, 0.15f, 0.20f, 0.95f),
-                        BorderColor = GameHelper.GetPowerTypeColor(power.Type) * 0.8f,
-                        BorderWidthLeft = 2,
-                        BorderWidthRight = 1,
-                        BorderWidthTop = 1,
-                        BorderWidthBottom = 1,
-                        CornerRadiusTopLeft = 4,
-                        CornerRadiusTopRight = 4,
-                        CornerRadiusBottomLeft = 4,
-                        CornerRadiusBottomRight = 4,
-                        ContentMarginLeft = 8,
-                        ContentMarginRight = 8,
-                        ContentMarginTop = 6,
-                        ContentMarginBottom = 6
-                    };
-                    card.AddThemeStyleboxOverride("panel", cardStyle);
-
-                    var hBox = new HBoxContainer();
-                    hBox.AddThemeConstantOverride("separation", 8);
-
-                    var iconTex = GameHelper.GetPowerIcon(power);
-                    if (iconTex != null)
-                    {
-                        var iconRect = new TextureRect
-                        {
-                            Texture = iconTex,
-                            CustomMinimumSize = new Vector2(28, 28),
-                            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                            MouseFilter = Control.MouseFilterEnum.Pass
-                        };
-                        hBox.AddChild(iconRect);
-                    }
-
-                    var textVBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Pass };
-                    string fullTooltip = "";
-                    try { fullTooltip = GameHelper.GetPowerFullTooltip(power); } catch { }
-                    card.TooltipText = fullTooltip;
-
-                    string rawTitle = "";
-                    try { rawTitle = power.Title?.GetFormattedText() ?? ""; } catch { }
-                    string title = !string.IsNullOrWhiteSpace(rawTitle) ? GameHelper.CleanBbCode(rawTitle) : power.GetType().Name;
-
-                    var titleLbl = new FormattedTooltipLabel
-                    {
-                        Text = $"{cleanName} • {title} ({power.Amount})",
-                        Modulate = GameHelper.GetPowerTypeColor(power.Type),
-                        ClipText = true,
-                        CustomMinimumSize = new Vector2(90, 0),
-                        TooltipText = fullTooltip
-                    };
-                    textVBox.AddChild(titleLbl);
-
-                    hBox.AddChild(textVBox);
-
-                    var minusBtn = new Button { Text = " -1 ", CustomMinimumSize = new Vector2(30, 26) };
-                    var capturedEnemy = enemy;
-                    var capturedPower = power;
-                    minusBtn.Pressed += () =>
-                    {
-                        StatusDirector.ModifyStatusAmount(capturedEnemy, capturedPower, -1);
-                        RefreshRealTimeStatusTabs();
-                    };
-                    hBox.AddChild(minusBtn);
-
-                    var plusBtn = new Button { Text = " +1 ", CustomMinimumSize = new Vector2(32, 28) };
-                    plusBtn.Pressed += () =>
-                    {
-                        StatusDirector.ModifyStatusAmount(capturedEnemy, capturedPower, +1);
-                        RefreshRealTimeStatusTabs();
-                    };
-                    hBox.AddChild(plusBtn);
-
-                    var removeBtn = new Button { Text = " X ", TooltipText = "Remove", CustomMinimumSize = new Vector2(30, 28) };
-                    removeBtn.Pressed += () =>
-                    {
-                        StatusDirector.RemoveStatus(capturedEnemy, capturedPower);
-                        RefreshRealTimeStatusTabs();
-                    };
-                    hBox.AddChild(removeBtn);
-
-                    card.AddChild(hBox);
-                    _enemyActiveStatusesGrid.AddChild(card);
+                    _enemyActiveStatusesGrid.AddChild(BuildActiveStatusCard(enemy, power, cleanName));
                 }
             }
 
@@ -1217,7 +926,84 @@ public partial class ModSettingsDialog : CanvasLayer
         }
     }
 
-    private void ApplyToTargetedEnemies(Action<MegaCrit.Sts2.Core.Entities.Creatures.Creature> action)
+    private PanelContainer BuildActiveStatusCard(Creature target, PowerModel power, string? titlePrefix = null)
+    {
+        var card = new FormattedTooltipPanel { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        var cardStyle = new StyleBoxFlat
+        {
+            BgColor = new Color(0.12f, 0.15f, 0.20f, 0.95f),
+            BorderColor = GameHelper.GetPowerTypeColor(power.Type) * 0.8f,
+            BorderWidthLeft = 2,
+            BorderWidthRight = 1,
+            BorderWidthTop = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 4,
+            CornerRadiusTopRight = 4,
+            CornerRadiusBottomLeft = 4,
+            CornerRadiusBottomRight = 4,
+            ContentMarginLeft = 8,
+            ContentMarginRight = 8,
+            ContentMarginTop = 6,
+            ContentMarginBottom = 6
+        };
+        card.AddThemeStyleboxOverride("panel", cardStyle);
+
+        var hBox = new HBoxContainer();
+        hBox.AddThemeConstantOverride("separation", 8);
+
+        var iconTex = GameHelper.GetPowerIcon(power);
+        if (iconTex != null)
+        {
+            var iconRect = new TextureRect
+            {
+                Texture = iconTex,
+                CustomMinimumSize = new Vector2(28, 28),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                MouseFilter = Control.MouseFilterEnum.Pass
+            };
+            hBox.AddChild(iconRect);
+        }
+
+        var textVBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Pass };
+        string fullTooltip = "";
+        try { fullTooltip = GameHelper.GetPowerFullTooltip(power); } catch { }
+        card.TooltipText = fullTooltip;
+
+        string rawTitle = "";
+        try { rawTitle = power.Title?.GetFormattedText() ?? ""; } catch { }
+        string title = !string.IsNullOrWhiteSpace(rawTitle) ? GameHelper.CleanBbCode(rawTitle) : power.GetType().Name;
+        string displayText = titlePrefix != null ? $"{titlePrefix} • {title} ({power.Amount})" : $"{title} ({power.Amount})";
+
+        var titleLbl = new FormattedTooltipLabel
+        {
+            Text = displayText,
+            Modulate = GameHelper.GetPowerTypeColor(power.Type),
+            ClipText = true,
+            CustomMinimumSize = new Vector2(90, 0),
+            TooltipText = fullTooltip
+        };
+        textVBox.AddChild(titleLbl);
+
+        hBox.AddChild(textVBox);
+
+        var minusBtn = new Button { Text = " -1 ", CustomMinimumSize = new Vector2(30, 26) };
+        minusBtn.Pressed += () => StatusDirector.ModifyStatusAmount(target, power, -1);
+        hBox.AddChild(minusBtn);
+
+        var plusBtn = new Button { Text = " +1 ", CustomMinimumSize = new Vector2(30, 26) };
+        plusBtn.Pressed += () => StatusDirector.ModifyStatusAmount(target, power, +1);
+        hBox.AddChild(plusBtn);
+
+        var removeBtn = new Button { Text = " X ", TooltipText = "Remove", CustomMinimumSize = new Vector2(28, 26) };
+        removeBtn.Pressed += () => StatusDirector.RemoveStatus(target, power);
+        hBox.AddChild(removeBtn);
+
+        card.AddChild(hBox);
+        return card;
+    }
+
+    private void ApplyToTargetedEnemies(Action<Creature> action)
     {
         var enemies = GameHelper.GetActiveCombatEnemies();
         if (enemies == null || enemies.Count == 0)

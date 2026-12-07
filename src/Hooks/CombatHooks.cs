@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Reflection;
 using AIOTweaks.Core;
 using AIOTweaks.Core.Config;
@@ -109,7 +110,7 @@ public static class CombatHooks
                         int scaled = Math.Max(1, (int)Math.Round(baseHp * hpMult));
                         __instance.SetMaxHpInternal(scaled);
                         __instance.SetCurrentHpInternal(scaled);
-                        ModLogger.Info($"CombatHook: Scaled monster '{__instance.GetType().Name}' initial HP: {baseHp} -> {scaled} (x{hpMult:F2})");
+                        ModLogger.Debug($"CombatHook: Scaled monster '{__instance.GetType().Name}' initial HP: {baseHp} -> {scaled} (x{hpMult:F2})");
                     }
                 }
             }
@@ -147,7 +148,7 @@ public static class CombatHooks
             }
             else
             {
-                if (RuntimeStateManager.OneHitKillEnabled)
+                if (RuntimeStateManager.OneHitKillEnabled && GameHelper.GetActiveCombatEnemies()?.Contains(__instance) == true)
                 {
                     amount = ProcessMonsterIncomingDamage((int)amount, __instance.CurrentHp, log: !isDryRun);
                 }
@@ -432,9 +433,9 @@ public static class CombatHooks
         [HarmonyPrefix]
         public static bool Prefix(MegaCrit.Sts2.Core.GameActions.Multiplayer.PlayerChoiceContext choiceContext, MegaCrit.Sts2.Core.Models.CardModel card, bool causedByEthereal, bool skipVisuals, ref System.Threading.Tasks.Task<MegaCrit.Sts2.Core.Entities.Cards.CardPileAddResult?> __result)
         {
-            if (RuntimeStateManager.NoCardExhaustEnabled)
+            if (RuntimeStateManager.NoCardExhaustEnabled && (!causedByEthereal || RuntimeStateManager.NoEtherealExhaustEnabled))
             {
-                ModLogger.Info($"NoCardExhaust active: retaining card '{card?.GetType().Name}' to Discard pile instead of exhausting.");
+                ModLogger.Debug($"NoCardExhaust active: retaining card '{card?.GetType().Name}' to Discard pile instead of exhausting.");
                 __result = RedirectToDiscardAsync(card, skipVisuals);
                 return false;
             }
@@ -474,7 +475,7 @@ public static class CombatHooks
                         var container = MegaCrit.Sts2.Core.Nodes.NRun.Instance?.GlobalUi?.TopBar?.PotionContainer;
                         container?.OnPotionUseOrDiscardCanceled(__instance);
                     }
-                    ModLogger.Info($"InfinitePotions active: retained potion '{__instance.GetType().Name}' on use.");
+                    ModLogger.Debug($"InfinitePotions active: retained potion '{__instance.GetType().Name}' on use.");
                     return false;
                 }
                 catch (Exception ex)
@@ -495,7 +496,7 @@ public static class CombatHooks
         {
             if (log)
             {
-                ModLogger.Info($"CombatHook: GodMode absorbed {incomingDamage} incoming damage.");
+                ModLogger.Debug($"CombatHook: GodMode absorbed {incomingDamage} incoming damage.");
             }
             return 0;
         }
@@ -515,7 +516,7 @@ public static class CombatHooks
                 int lethal = ModMath.ComputeOneHitKillDamage(incomingDamage, targetCurrentHp);
                 if (log)
                 {
-                    ModLogger.Info($"CombatHook: OneHitKill modified damage {incomingDamage} -> {lethal}");
+                    ModLogger.Debug($"CombatHook: OneHitKill modified damage {incomingDamage} -> {lethal}");
                 }
                 return lethal;
             }
@@ -624,7 +625,7 @@ public static class CombatHooks
                 if (orb?.Owner?.Creature?.IsPlayer ?? true)
                 {
                     float mult = RunTweaksSaveManager.GetEffectivePreRunTweaks().OrbValueMultiplier;
-                    __result = ModMath.ComputeOrbValue(__result, mult);
+                    __result = ModMath.ScaleDecimal(__result, mult);
                 }
             }
             catch (Exception ex)
@@ -669,7 +670,7 @@ public static class CombatHooks
                 if (summoner?.Creature?.IsPlayer ?? true)
                 {
                     float mult = RunTweaksSaveManager.GetEffectivePreRunTweaks().SummonAmountMultiplier;
-                    __result = ModMath.ComputeSummonAmount(__result, mult);
+                    __result = ModMath.ScaleDecimal(__result, mult);
                 }
             }
             catch (Exception ex)
@@ -735,7 +736,6 @@ public static class CombatHooks
         public static void Postfix()
         {
             AIOTweaks.Core.Diagnostics.TurnMetricsTracker.OnCombatEnd();
-            AIOTweaks.Core.Diagnostics.GameplayInvariantMonitor.ResetCombatTracking();
         }
     }
 #endif

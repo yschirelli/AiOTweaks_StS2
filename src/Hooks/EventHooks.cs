@@ -24,7 +24,7 @@ public static class EventHooks
                 ModLogger.Verbose("EventHooks", $"ActModel.PullNextEvent intercepted. Rolled event: '{__result?.Id}'");
                 if (EventDirector.TryConsumeForcedEvent(out var forcedModel) && forcedModel != null)
                 {
-                    ModLogger.Info($"EventHook: Overriding rolled event '{__result?.Id}' with forced event '{forcedModel.Id}'");
+                    ModLogger.Debug($"EventHook: Overriding rolled event '{__result?.Id}' with forced event '{forcedModel.Id}'");
                     __result = forcedModel;
                 }
             }
@@ -46,7 +46,7 @@ public static class EventHooks
                 ModLogger.Verbose("EventHooks", $"ActModel.PullAncient intercepted. Rolled ancient: '{__result?.Id}'");
                 if (EventDirector.TryConsumeForcedEvent(out var forcedModel) && forcedModel != null)
                 {
-                    ModLogger.Info($"EventHook: Overriding rolled ancient '{__result?.Id}' with forced event '{forcedModel.Id}'");
+                    ModLogger.Debug($"EventHook: Overriding rolled ancient '{__result?.Id}' with forced event '{forcedModel.Id}'");
                     __result = forcedModel;
                 }
             }

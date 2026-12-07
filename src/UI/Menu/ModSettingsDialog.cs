@@ -111,6 +111,8 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private OptionButton? _presetOptionButton;
     private LineEdit? _presetNameInput;
+    private Button? _loadPresetBtn;
+    private Button? _deletePresetBtn;
 
     private Button? _activeAssignButton;
     private Action<string>? _activeAssignCallback;
@@ -208,20 +210,18 @@ public partial class ModSettingsDialog : CanvasLayer
     private SpinBox? _enemyStatusAmountSpin;
     private Label? _enemyStatusNoticeLabel;
 
-    private LineEdit? _relicInput;
-    private LineEdit? _cardInput;
     private SpinBox? _goldAmountSpin;
     private SpinBox? _currentHpAmountSpin;
     private SpinBox? _damageAmountSpin;
     private SpinBox? _maxHpAmountSpin;
     private Label? _eventOverrideLabel;
+    private bool _isUiBuilt = false;
 
     public override void _Ready()
     {
         _instance = this;
         ProcessMode = ProcessModeEnum.Always;
         Layer = 130;
-        SetupDialogUI();
 
         CardDirector.OnDeckChanged += OnDeckModified;
         RelicDirector.OnRelicsChanged += OnRelicsModified;
@@ -233,8 +233,15 @@ public partial class ModSettingsDialog : CanvasLayer
         {
             _hasUserAdjustedLayout = true;
         }
+    }
+
+    private void EnsureDialogBuilt()
+    {
+        if (_isUiBuilt) return;
+        SetupDialogUI();
         LoadSettingsValues();
         HideDialog();
+        _isUiBuilt = true;
     }
 
     public void RefreshTab(long tabIdx)
@@ -272,6 +279,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private void OnPotionSlotsModified(int slots)
     {
+        if (!_isUiBuilt) return;
         if (_potionSlotsSpin != null && (int)_potionSlotsSpin.Value != slots)
         {
             _potionSlotsSpin.SetValueNoSignal(slots);
@@ -280,7 +288,7 @@ public partial class ModSettingsDialog : CanvasLayer
         {
             _playerPotionSlotSpin.SetValueNoSignal(slots);
         }
-        if (_potionSlotsPreRunSpin != null && (int)_potionSlotsPreRunSpin.Value != slots)
+        if (!RunTweaksSaveManager.HasActiveRunSnapshot && _potionSlotsPreRunSpin != null && (int)_potionSlotsPreRunSpin.Value != slots)
         {
             _potionSlotsPreRunSpin.SetValueNoSignal(slots);
         }
@@ -300,6 +308,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private void OnForcedEventChanged(string? eventId)
     {
+        if (!_isUiBuilt) return;
         if (_eventOverrideLabel != null && GodotObject.IsInstanceValid(_eventOverrideLabel))
         {
             if (string.IsNullOrEmpty(eventId))
@@ -437,18 +446,6 @@ public partial class ModSettingsDialog : CanvasLayer
                 return;
             }
         }
-        else if (@event is InputEventMouseButton mouseBtn && mouseBtn.Pressed)
-        {
-            string guiKey = !string.IsNullOrWhiteSpace(ConfigManager.Current.General.GuiOverlayHotkey) && !ConfigManager.Current.General.GuiOverlayHotkey.Equals("None", StringComparison.OrdinalIgnoreCase)
-                ? ConfigManager.Current.General.GuiOverlayHotkey
-                : GeneralConfig.DefaultGuiOverlayHotkey;
-            if (GameHelper.IsMouseButtonMatch(mouseBtn, guiKey))
-            {
-                ToggleDialog();
-                GetViewport().SetInputAsHandled();
-                return;
-            }
-        }
 
         if (isDialogOpen)
         {
@@ -497,7 +494,7 @@ public partial class ModSettingsDialog : CanvasLayer
         if (_instance != null && GodotObject.IsInstanceValid(_instance))
         {
             _instance._hasUserAdjustedLayout = false;
-            if (_instance._dialogPanel != null && GodotObject.IsInstanceValid(_instance._dialogPanel))
+            if (_instance._isUiBuilt && _instance._dialogPanel != null && GodotObject.IsInstanceValid(_instance._dialogPanel))
             {
                 _instance.ApplyOrRestoreWindowLayout();
             }
@@ -510,6 +507,7 @@ public partial class ModSettingsDialog : CanvasLayer
         try
         {
             ModLogger.Verbose("ModSettingsDialog", "OpenDialog called. Loading settings values and computing run status...");
+            EnsureDialogBuilt();
             if (_dialogPanel != null && GodotObject.IsInstanceValid(_dialogPanel))
             {
                 LoadSettingsValues();
@@ -525,6 +523,7 @@ public partial class ModSettingsDialog : CanvasLayer
                     _tabs.SetTabDisabled(tweaksIdx, false);
                 }
                 UpdateTweaksRunLockState(inRun);
+                _syncDefaultCardPoolFilter?.Invoke();
 
                 UpdateBlockingState(true);
                 RefreshTab(_tabs?.CurrentTab ?? 0);
@@ -538,7 +537,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
     public void CloseDialog()
     {
-        if (_dialogPanel == null || !GodotObject.IsInstanceValid(_dialogPanel) || !_dialogPanel.Visible)
+        if (!_isUiBuilt || _dialogPanel == null || !GodotObject.IsInstanceValid(_dialogPanel) || !_dialogPanel.Visible)
         {
             return;
         }
@@ -651,6 +650,7 @@ public partial class ModSettingsDialog : CanvasLayer
             theme.SetColor("font_focus_color", controlType, Colors.White);
             theme.SetColor("font_disabled_color", controlType, new Color(0.43f, 0.46f, 0.52f, 0.8f));
         }
+        theme.SetConstant("h_separation", "Button", 6);
 
         var inputNormal = MakeBox(new Color(0.08f, 0.09f, 0.13f, 0.98f), new Color(0.25f, 0.32f, 0.45f, 0.9f), radius: 4, padX: 8, padY: 5);
         var inputFocus = MakeBox(new Color(0.09f, 0.11f, 0.16f, 1.0f), new Color(0.35f, 0.85f, 1.0f, 0.95f), radius: 4, padX: 8, padY: 5);
@@ -689,6 +689,7 @@ public partial class ModSettingsDialog : CanvasLayer
             theme.SetColor("font_unselected_color", tabType, new Color(0.68f, 0.74f, 0.84f, 0.9f));
             theme.SetColor("font_hovered_color", tabType, new Color(0.90f, 0.96f, 1.0f, 1f));
             theme.SetColor("font_disabled_color", tabType, new Color(0.42f, 0.45f, 0.50f, 0.7f));
+            theme.SetConstant("icon_max_width", tabType, 16);
         }
 
         var checkNormal = MakeBox(new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), radius: 4, padX: 6, padY: 4, borderW: 0);
@@ -939,16 +940,18 @@ public partial class ModSettingsDialog : CanvasLayer
         contentVBox.AddChild(_tabs);
 
         _tabs.AddChild(BuildRelicsTab());
-
         _tabs.AddChild(BuildCardsTab());
-
         _tabs.AddChild(BuildPotionsTab());
-
         _tabs.AddChild(BuildPlayerTab());
-
         _tabs.AddChild(BuildCombatSandboxTab());
-
         _tabs.AddChild(BuildTweaksTab());
+
+        _tabs.SetTabIcon(0, ModIcons.Get("relic", new Color(0.85f, 0.55f, 1f)));
+        _tabs.SetTabIcon(1, ModIcons.Get("card", new Color(0.40f, 0.80f, 1f)));
+        _tabs.SetTabIcon(2, ModIcons.Get("potion", new Color(0.45f, 0.95f, 0.65f)));
+        _tabs.SetTabIcon(3, ModIcons.Get("player", new Color(1f, 0.82f, 0.35f)));
+        _tabs.SetTabIcon(4, ModIcons.Get("combat", new Color(1f, 0.45f, 0.45f)));
+        _tabs.SetTabIcon(5, ModIcons.Get("tweaks", new Color(0.40f, 0.88f, 1f)));
 
         AttachTabAnimations(_tabs);
 
@@ -961,7 +964,8 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var defaultBtn = new Button 
         { 
-            Text = " Reset Defaults ",
+            Text = "Reset Defaults",
+            Icon = ModIcons.Get("reset", new Color(1f, 0.70f, 0.35f)),
             TooltipText = "Reset tweaks and cheats to defaults. Keeps hotkeys."
         };
         defaultBtn.Pressed += () =>
@@ -1004,7 +1008,11 @@ public partial class ModSettingsDialog : CanvasLayer
             ModLogger.Info("Reset all tweaks and settings to game defaults (hotkeys preserved).");
         };
 
-        var doneBtn = new Button { Text = " Close " };
+        var doneBtn = new Button
+        {
+            Text = "Close",
+            Icon = ModIcons.Get("play", new Color(0.45f, 0.92f, 0.65f))
+        };
         doneBtn.Pressed += CloseDialog;
 
         var resizeGrip = new Control
@@ -1244,8 +1252,9 @@ public partial class ModSettingsDialog : CanvasLayer
             headerHBox.AddSpacer(false);
             var resetBtn = new Button
             {
-                Text = " Reset ",
-                CustomMinimumSize = new Vector2(64, 24),
+                Text = "Reset",
+                Icon = ModIcons.Get("reset", new Color(0.95f, 0.72f, 0.38f)),
+                CustomMinimumSize = new Vector2(78, 24),
                 TooltipText = resetTooltip ?? $"Reset {title} to defaults"
             };
             resetBtn.Pressed += onReset;
@@ -1582,59 +1591,42 @@ public partial class ModSettingsDialog : CanvasLayer
         _tweaksRunLockNoticeContainer.AddChild(_tweaksRunLockNoticeLabel);
         rootVbox.AddChild(_tweaksRunLockNoticeContainer);
 
-        var presetsBar = new HBoxContainer();
-        presetsBar.AddThemeConstantOverride("separation", 8);
-        presetsBar.AddChild(new Label { Text = "Preset: ", CustomMinimumSize = new Vector2(110, 0) });
+        var presetsVBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        presetsVBox.AddThemeConstantOverride("separation", 8);
 
-        _presetOptionButton = new OptionButton { CustomMinimumSize = new Vector2(200, 0), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        _presetOptionButton.ItemSelected += idx =>
+        var savedRow = new HBoxContainer();
+        savedRow.AddThemeConstantOverride("separation", 8);
+        savedRow.AddChild(new Label { Text = "Selected preset:", CustomMinimumSize = new Vector2(120, 0) });
+
+        _presetOptionButton = new OptionButton
         {
-            if (_presetOptionButton == null || _presetNameInput == null) return;
-            string selected = _presetOptionButton.GetItemMetadata((int)idx).AsString();
-            if (!string.IsNullOrEmpty(selected))
-            {
-                _presetNameInput.Text = selected;
-            }
+            CustomMinimumSize = new Vector2(220, 30),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            TooltipText = "Select a saved preset to load or delete"
         };
-        presetsBar.AddChild(_presetOptionButton);
+        savedRow.AddChild(_presetOptionButton);
 
-        _presetNameInput = new LineEdit
+        _loadPresetBtn = new Button
         {
-            PlaceholderText = "Preset name...",
-            CustomMinimumSize = new Vector2(200, 0),
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+            Text = "Load",
+            Icon = ModIcons.Get("load", new Color(0.40f, 0.88f, 1f)),
+            CustomMinimumSize = new Vector2(96, 30),
+            TooltipText = "Load the selected preset into Tweaks & Combat Sandbox (hotkeys stay unchanged)"
         };
-        presetsBar.AddChild(_presetNameInput);
-
-        var savePresetBtn = new Button { Text = " Save ", CustomMinimumSize = new Vector2(105, 30) };
-        savePresetBtn.Pressed += () =>
+        _loadPresetBtn.Pressed += () =>
         {
-            string name = ResolveTargetPresetName();
-            if (string.IsNullOrWhiteSpace(name)) return;
-            SaveSettingsValues();
-            if (ConfigManager.SavePreset(name))
-            {
-                RefreshPresetsDropdown(name);
-            }
-        };
-        presetsBar.AddChild(savePresetBtn);
+            string selected = GetSelectedPresetName();
+            if (string.IsNullOrEmpty(selected)) return;
+            if (_activeAssignButton != null) CancelHotkeyAssignment();
 
-        var loadPresetBtn = new Button { Text = " Load ", CustomMinimumSize = new Vector2(105, 30) };
-        loadPresetBtn.Pressed += () =>
-        {
-            string name = ResolveTargetPresetName();
-            if (string.IsNullOrWhiteSpace(name)) return;
-            if (ConfigManager.LoadPreset(name))
+            if (ConfigManager.LoadPreset(selected))
             {
                 bool freeNav = ConfigManager.Current.PreRunTweaks.FreeMapNavigation;
                 RunTweaksSaveManager.SetFreeMapNavigation(freeNav);
-                if (freeNav)
-                {
-                    GameHelper.EnsureCustomRunMode();
-                }
-                MapGenerationHooks.RefreshMapNavigationState(freeNav);
+                if (freeNav) GameHelper.EnsureCustomRunMode();
+                FreeMapNavigationHooks.RefreshMapNavigationState(freeNav);
                 LoadSettingsValues();
-                RefreshPresetsDropdown(name);
+                RefreshPresetsDropdown(selected);
                 SyncLiveTweaksToActiveSnapshot(ConfigManager.Current.PreRunTweaks);
                 try
                 {
@@ -1646,23 +1638,99 @@ public partial class ModSettingsDialog : CanvasLayer
                 catch { }
             }
         };
-        presetsBar.AddChild(loadPresetBtn);
+        savedRow.AddChild(_loadPresetBtn);
 
-        var deletePresetBtn = new Button { Text = " Delete ", CustomMinimumSize = new Vector2(80, 30) };
-        deletePresetBtn.Pressed += () =>
+        _deletePresetBtn = new Button
         {
-            string name = ResolveTargetPresetName();
-            if (string.IsNullOrWhiteSpace(name)) return;
-            if (ConfigManager.DeletePreset(name))
-            {
-                if (_presetNameInput != null) _presetNameInput.Text = "";
-                RefreshPresetsDropdown();
-            }
+            Text = "Delete",
+            Icon = ModIcons.Get("delete", new Color(1f, 0.45f, 0.45f)),
+            CustomMinimumSize = new Vector2(96, 30),
+            TooltipText = "Delete the currently selected saved preset"
         };
-        presetsBar.AddChild(deletePresetBtn);
+        _deletePresetBtn.Pressed += () =>
+        {
+            string selected = GetSelectedPresetName();
+            if (string.IsNullOrEmpty(selected)) return;
+            ShowConfirmModal(
+                "Delete Preset",
+                $"Are you sure you want to permanently delete preset '{selected}'?",
+                () =>
+                {
+                    if (ConfigManager.DeletePreset(selected))
+                    {
+                        RefreshPresetsDropdown();
+                    }
+                },
+                confirmText: "Delete",
+                isDestructive: true);
+        };
+        savedRow.AddChild(_deletePresetBtn);
+        presetsVBox.AddChild(savedRow);
+
+        var saveRow = new HBoxContainer();
+        saveRow.AddThemeConstantOverride("separation", 8);
+        saveRow.AddChild(new Label { Text = "Save as:", CustomMinimumSize = new Vector2(120, 0) });
+
+        _presetNameInput = new LineEdit
+        {
+            PlaceholderText = "Enter new preset name (or existing name to overwrite)...",
+            CustomMinimumSize = new Vector2(220, 30),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClearButtonEnabled = true
+        };
+        saveRow.AddChild(_presetNameInput);
+
+        void CommitSavePreset(string presetName)
+        {
+            SaveSettingsValues();
+            if (ConfigManager.SavePreset(presetName))
+            {
+                RefreshPresetsDropdown(presetName);
+            }
+        }
+
+        void TrySavePresetFromInput()
+        {
+            string rawName = _presetNameInput?.Text?.Trim() ?? "";
+            if (string.IsNullOrEmpty(rawName))
+            {
+                return;
+            }
+
+            if (ConfigManager.PresetExists(rawName))
+            {
+                ShowConfirmModal(
+                    "Overwrite Preset",
+                    $"Preset '{rawName}' already exists. Overwrite it with your current Tweaks & Combat Sandbox settings?\n(Your hotkeys will not be affected.)",
+                    () => CommitSavePreset(rawName),
+                    confirmText: "Overwrite",
+                    isDestructive: false);
+            }
+            else
+            {
+                CommitSavePreset(rawName);
+            }
+        }
+
+        _presetNameInput.TextSubmitted += _ => TrySavePresetFromInput();
+
+        var savePresetBtn = new Button
+        {
+            Text = "Save",
+            Icon = ModIcons.Get("save", new Color(0.45f, 0.95f, 0.60f)),
+            CustomMinimumSize = new Vector2(96, 30),
+            TooltipText = "Save current Tweaks & Combat Sandbox toggles under this name (never stores or overwrites hotkeys)"
+        };
+        savePresetBtn.Pressed += TrySavePresetFromInput;
+        saveRow.AddChild(savePresetBtn);
+        presetsVBox.AddChild(saveRow);
 
         RefreshPresetsDropdown();
-        rootVbox.AddChild(CreateSectionCard("Presets", presetsBar, new Color(0.55f, 0.85f, 1f)));
+        rootVbox.AddChild(CreateSectionCard(
+            "Presets",
+            presetsVBox,
+            new Color(0.55f, 0.85f, 1f),
+            subtitle: "Tweaks & Combat Sandbox only (hotkeys preserved)"));
 
         var grid = new GridContainer
         {
@@ -1863,7 +1931,12 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         activeSeedRow.AddChild(_activeRunSeedLabel);
 
-        var copyActiveSeedBtn = new Button { Text = " Copy " };
+        var copyActiveSeedBtn = new Button
+        {
+            Text = "Copy",
+            Icon = ModIcons.Get("copy", new Color(0.55f, 0.85f, 1f)),
+            TooltipText = "Copy active run seed to clipboard"
+        };
         copyActiveSeedBtn.Pressed += () =>
         {
             string? s = RunTweaksSaveManager.GetActiveRunSeed();
@@ -1943,7 +2016,7 @@ public partial class ModSettingsDialog : CanvasLayer
             {
                 GameHelper.EnsureCustomRunMode();
             }
-            MapGenerationHooks.RefreshMapNavigationState(val);
+            FreeMapNavigationHooks.RefreshMapNavigationState(val);
         };
         endlessBox.AddChild(_freeMapNavCheck);
 
@@ -2206,7 +2279,7 @@ public partial class ModSettingsDialog : CanvasLayer
         }
         tweaks.FreeMapNavigation = false;
         RunTweaksSaveManager.SetFreeMapNavigation(false);
-        MapGenerationHooks.RefreshMapNavigationState(false);
+        FreeMapNavigationHooks.RefreshMapNavigationState(false);
         if (finalize) FinalizeSectionReset(syncSnapshot: true, "Reset Endless Mode & Map Navigation to defaults.");
     }
 
@@ -2417,6 +2490,7 @@ public partial class ModSettingsDialog : CanvasLayer
         try
         {
             var tweaks = ConfigManager.Current.PreRunTweaks;
+            var effective = RunTweaksSaveManager.GetEffectivePreRunTweaks();
             var sandbox = ConfigManager.Current.CombatSandbox;
             var general = ConfigManager.Current.General;
 
@@ -2492,26 +2566,26 @@ public partial class ModSettingsDialog : CanvasLayer
         if (_combatSlider != null) _combatSlider.Value = tweaks.MapNodeDistribution.CombatWeightMultiplier;
         if (_treasureSlider != null) _treasureSlider.Value = tweaks.MapNodeDistribution.TreasureRoomMultiplier;
 
-        if (_enemyHpSlider != null) _enemyHpSlider.Value = tweaks.EnemyHealthMultiplier;
-        if (_enemyDmgSlider != null) _enemyDmgSlider.Value = tweaks.EnemyDamageMultiplier;
-        if (_enemyDefSlider != null) _enemyDefSlider.Value = tweaks.EnemyDefendMultiplier;
+        if (_enemyHpSlider != null) _enemyHpSlider.Value = effective.EnemyHealthMultiplier;
+        if (_enemyDmgSlider != null) _enemyDmgSlider.Value = effective.EnemyDamageMultiplier;
+        if (_enemyDefSlider != null) _enemyDefSlider.Value = effective.EnemyDefendMultiplier;
 
-        if (_playerDmgSlider != null) _playerDmgSlider.Value = tweaks.PlayerDamageMultiplier;
-        if (_playerDefSlider != null) _playerDefSlider.Value = tweaks.PlayerDefendMultiplier;
-        if (_maxEnergySpin != null) _maxEnergySpin.Value = tweaks.MaxEnergy;
-        if (_gameSpeedSlider != null) _gameSpeedSlider.Value = tweaks.GameSpeedMultiplier;
-        if (_orbValueSlider != null) _orbValueSlider.Value = tweaks.OrbValueMultiplier;
-        if (_bonusOrbPassiveSpin != null) _bonusOrbPassiveSpin.Value = tweaks.BonusOrbPassiveTriggers;
-        if (_summonAmountSlider != null) _summonAmountSlider.Value = tweaks.SummonAmountMultiplier;
-        if (_bonusCardPlaySpin != null) _bonusCardPlaySpin.Value = tweaks.BonusCardPlayCount;
-        if (_bonusXValueSpin != null) _bonusXValueSpin.Value = tweaks.BonusXValue;
+        if (_playerDmgSlider != null) _playerDmgSlider.Value = effective.PlayerDamageMultiplier;
+        if (_playerDefSlider != null) _playerDefSlider.Value = effective.PlayerDefendMultiplier;
+        if (_maxEnergySpin != null) _maxEnergySpin.Value = effective.MaxEnergy;
+        if (_gameSpeedSlider != null) _gameSpeedSlider.Value = effective.GameSpeedMultiplier;
+        if (_orbValueSlider != null) _orbValueSlider.Value = effective.OrbValueMultiplier;
+        if (_bonusOrbPassiveSpin != null) _bonusOrbPassiveSpin.Value = effective.BonusOrbPassiveTriggers;
+        if (_summonAmountSlider != null) _summonAmountSlider.Value = effective.SummonAmountMultiplier;
+        if (_bonusCardPlaySpin != null) _bonusCardPlaySpin.Value = effective.BonusCardPlayCount;
+        if (_bonusXValueSpin != null) _bonusXValueSpin.Value = effective.BonusXValue;
 
-        if (_restHealSlider != null) _restHealSlider.Value = tweaks.RestSiteHealMultiplier;
-        if (_cardUpgradeChanceSlider != null) _cardUpgradeChanceSlider.Value = tweaks.CardUpgradeChanceMultiplier;
-        if (_cardRewardPickSpin != null) _cardRewardPickSpin.Value = tweaks.CardRewardPickCount;
-        if (_guaranteedPotionsCheck != null) _guaranteedPotionsCheck.ButtonPressed = tweaks.GuaranteedPotionDrops;
-        if (_unlimitedShopRemovalCheck != null) _unlimitedShopRemovalCheck.ButtonPressed = tweaks.UnlimitedShopCardRemoval;
-        if (_autoRefillShopCheck != null) _autoRefillShopCheck.ButtonPressed = tweaks.AutoRefillShop;
+        if (_restHealSlider != null) _restHealSlider.Value = effective.RestSiteHealMultiplier;
+        if (_cardUpgradeChanceSlider != null) _cardUpgradeChanceSlider.Value = effective.CardUpgradeChanceMultiplier;
+        if (_cardRewardPickSpin != null) _cardRewardPickSpin.Value = effective.CardRewardPickCount;
+        if (_guaranteedPotionsCheck != null) _guaranteedPotionsCheck.ButtonPressed = effective.GuaranteedPotionDrops;
+        if (_unlimitedShopRemovalCheck != null) _unlimitedShopRemovalCheck.ButtonPressed = effective.UnlimitedShopCardRemoval;
+        if (_autoRefillShopCheck != null) _autoRefillShopCheck.ButtonPressed = effective.AutoRefillShop;
 
         var endlessSnap = RunTweaksSaveManager.ActiveSnapshot;
         bool endlessActive = RunTweaksSaveManager.IsEndlessModeActive();
@@ -2533,7 +2607,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
         RefreshPresetsDropdown(_presetNameInput?.Text?.Trim());
 
-        var player = InventoryDirector.GetActivePlayer();
+        var player = GameHelper.GetActivePlayer();
         var selectedChar = GameHelper.GetSelectedCharacterModel();
 
         if (player != null)
@@ -2569,6 +2643,7 @@ public partial class ModSettingsDialog : CanvasLayer
         try
         {
             var tweaks = ConfigManager.Current.PreRunTweaks;
+            var effective = RunTweaksSaveManager.GetEffectivePreRunTweaks();
             var sandbox = ConfigManager.Current.CombatSandbox;
             var general = ConfigManager.Current.General;
 
@@ -2711,7 +2786,7 @@ public partial class ModSettingsDialog : CanvasLayer
             }
 
             ConfigManager.SaveConfig();
-            ModLogger.Info("Mod settings saved successfully.");
+            ModLogger.Debug("Mod settings saved successfully.");
         }
         catch (Exception ex)
         {
@@ -2838,11 +2913,8 @@ public partial class ModSettingsDialog : CanvasLayer
         return row;
     }
 
-    private string ResolveTargetPresetName()
+    private string GetSelectedPresetName()
     {
-        string typed = _presetNameInput?.Text?.Trim() ?? "";
-        if (!string.IsNullOrEmpty(typed)) return typed;
-
         if (_presetOptionButton != null && GodotObject.IsInstanceValid(_presetOptionButton) && _presetOptionButton.Selected >= 0)
         {
             return _presetOptionButton.GetItemMetadata(_presetOptionButton.Selected).AsString() ?? "";
@@ -2857,9 +2929,13 @@ public partial class ModSettingsDialog : CanvasLayer
         var presets = ConfigManager.ListPresets();
         _presetOptionButton.Clear();
 
-        if (presets.Count == 0)
+        bool hasPresets = presets.Count > 0;
+        if (_loadPresetBtn != null && GodotObject.IsInstanceValid(_loadPresetBtn)) _loadPresetBtn.Disabled = !hasPresets;
+        if (_deletePresetBtn != null && GodotObject.IsInstanceValid(_deletePresetBtn)) _deletePresetBtn.Disabled = !hasPresets;
+
+        if (!hasPresets)
         {
-            _presetOptionButton.AddItem("(No presets)", 0);
+            _presetOptionButton.AddItem("(No saved presets)", 0);
             _presetOptionButton.SetItemMetadata(0, "");
             _presetOptionButton.SetItemDisabled(0, true);
             _presetOptionButton.Select(0);
@@ -2909,6 +2985,7 @@ public partial class ModSettingsDialog : CanvasLayer
             snap.PreRunTweaks.EndlessMode.Enabled = tweaks.EndlessMode.Enabled;
             snap.PreRunTweaks.EndlessMode.EnemyScalingMultiplier = tweaks.EndlessMode.EnemyScalingMultiplier;
         }
+        RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
         RunTweaksSaveManager.SaveActiveSnapshot();
     }
 }

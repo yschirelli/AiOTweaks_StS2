@@ -48,7 +48,7 @@ public static class ModdingScreenHooks
                     configBtn.Pressed += () =>
                     {
                         ModLogger.Verbose("ModdingScreenHooks", "Modding Screen 'AIOTweaks Mod Settings' clicked. Opening ModSettingsDialog...");
-                        ModLogger.Info("Modding Screen: 'AIOTweaks Mod Settings' clicked.");
+                        ModLogger.Debug("Modding Screen: 'AIOTweaks Mod Settings' clicked.");
                         ModSettingsDialog.ShowDialog();
                     };
 
@@ -61,7 +61,7 @@ public static class ModdingScreenHooks
 
                     __instance.AddChild(margin);
 
-                    ModLogger.Info("Injected 'AIOTweaks Mod Settings' button into NModdingScreen.");
+                    ModLogger.Debug("Injected 'AIOTweaks Mod Settings' button into NModdingScreen.");
                 }
             }
             catch (Exception ex)
@@ -104,7 +104,7 @@ public static class ModdingScreenHooks
                         configBtn.Pressed += () =>
                         {
                             ModLogger.Verbose("ModdingScreenHooks", "Mod Info Container 'Open AIOTweaks Configuration' clicked. Opening dialog...");
-                            ModLogger.Info("Mod Info Container: 'Open AIOTweaks Configuration' clicked.");
+                            ModLogger.Debug("Mod Info Container: 'Open AIOTweaks Configuration' clicked.");
                             ModSettingsDialog.ShowDialog();
                         };
 
@@ -115,7 +115,7 @@ public static class ModdingScreenHooks
 
                         __instance.AddChild(margin);
 
-                        ModLogger.Info("Injected 'Open AIOTweaks Configuration' button into NModInfoContainer.");
+                        ModLogger.Debug("Injected 'Open AIOTweaks Configuration' button into NModInfoContainer.");
                     }
                     else
                     {
@@ -220,7 +220,7 @@ public static class ModdingScreenHooks
             configBtn.Pressed += () =>
             {
                 ModLogger.Verbose("ModdingScreenHooks", "Character Select 'AIOTweaks' button clicked. Opening ModSettingsDialog...");
-                ModLogger.Info("Character Select: 'AIOTweaks' clicked.");
+                ModLogger.Debug("Character Select: 'AIOTweaks' clicked.");
                 ModSettingsDialog.ShowDialog();
             };
 
@@ -230,7 +230,7 @@ public static class ModdingScreenHooks
             buttonContainer.SetAnchorsPreset(Control.LayoutPreset.TopRight);
             buttonContainer.Position = new Vector2(-220, 24);
 
-            ModLogger.Info("Injected 'AIOTweaks' button into NCharacterSelectScreen.");
+            ModLogger.Debug("Injected 'AIOTweaks' button into NCharacterSelectScreen.");
         }
         catch (Exception ex)
         {

@@ -13,10 +13,6 @@ namespace AIOTweaks.Core.Diagnostics;
 public static class GameplayInvariantMonitor
 {
 #if DEBUG
-    public static void ResetCombatTracking()
-    {
-    }
-
     public static void CheckInvariants(string eventContext)
     {
         try
@@ -83,7 +79,6 @@ public static class GameplayInvariantMonitor
         BreadcrumbTracker.Record("InvariantViolation", $"[{context}] {details}");
     }
 #else
-    public static void ResetCombatTracking() { }
     public static void CheckInvariants(string eventContext) { }
 #endif
 }

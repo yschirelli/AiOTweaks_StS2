@@ -15,19 +15,31 @@ namespace AIOTweaks.UI.Menu;
 
 public partial class ModSettingsDialog : CanvasLayer
 {
+    private TabContainer? _cardsSubTabs;
+    private Action? _syncDefaultCardPoolFilter;
+    private bool _hasUserEditedPoolFilter = false;
+
     private Control BuildCardsTab()
     {
         var cardsRoot = new VBoxContainer { Name = "Cards", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         
         var subTabs = new TabContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        _cardsSubTabs = subTabs;
         cardsRoot.AddChild(subTabs);
 
         subTabs.AddChild(BuildAvailableCardsSubTab());
         subTabs.AddChild(BuildDeckSubTab());
-        subTabs.AddChild(BuildHandSubTab());
-        subTabs.AddChild(BuildDrawPileSubTab());
-        subTabs.AddChild(BuildDiscardPileSubTab());
-        subTabs.AddChild(BuildExhaustPileSubTab());
+        subTabs.AddChild(BuildCombatPileSubTab("Hand", "Combat Hand:", new Color(0.4f, 0.9f, 1f), out _handTitleLabel, out _handGrid));
+        subTabs.AddChild(BuildCombatPileSubTab("Draw", "Draw Pile:", new Color(1f, 0.9f, 0.4f), out _drawTitleLabel, out _drawGrid));
+        subTabs.AddChild(BuildCombatPileSubTab("Discard", "Discard Pile:", new Color(1f, 0.4f, 0.4f), out _discardTitleLabel, out _discardGrid));
+        subTabs.AddChild(BuildCombatPileSubTab("Exhaust", "Exhaust Pile:", new Color(0.85f, 0.5f, 1f), out _exhaustTitleLabel, out _exhaustGrid));
+
+        subTabs.SetTabIcon(0, ModIcons.Get("catalog", new Color(0.40f, 0.80f, 1f)));
+        subTabs.SetTabIcon(1, ModIcons.Get("deck", new Color(0.45f, 0.95f, 0.55f)));
+        subTabs.SetTabIcon(2, ModIcons.Get("hand", new Color(0.40f, 0.90f, 1f)));
+        subTabs.SetTabIcon(3, ModIcons.Get("draw", new Color(1f, 0.88f, 0.38f)));
+        subTabs.SetTabIcon(4, ModIcons.Get("discard", new Color(1f, 0.45f, 0.45f)));
+        subTabs.SetTabIcon(5, ModIcons.Get("exhaust", new Color(0.85f, 0.50f, 1f)));
 
         AttachTabAnimations(subTabs, new Color(0.4f, 0.8f, 1f, 0.95f));
 
@@ -49,11 +61,15 @@ public partial class ModSettingsDialog : CanvasLayer
         var titleBox = new HBoxContainer();
         titleBox.AddChild(new Label { Text = "Cards:", Modulate = new Color(0.4f, 0.8f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
         
-        var addAllBtn = new Button { Text = " Add All " };
+        var addAllBtn = new Button
+        {
+            Text = "Add All",
+            Icon = ModIcons.Get("add", new Color(0.45f, 0.95f, 0.65f))
+        };
         addAllBtn.Pressed += () => ShowConfirmModal(
             "Add All Cards",
             "Add one of every card to your deck?",
-            () => { CardDirector.AddCardToDeck("all"); RefreshRealTimeCardTabs(); },
+            () => CardDirector.AddCardToDeck("all"),
             confirmText: "Add All",
             isDestructive: false);
         titleBox.AddChild(addAllBtn);
@@ -68,131 +84,39 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         filterRow.AddChild(searchInput);
 
-        var poolFilterButton = new MenuButton 
-        { 
-            Text = "All Pools", 
-            CustomMinimumSize = new Vector2(160, 0),
-            Flat = false 
-        };
-        var poolPopup = poolFilterButton.GetPopup();
-        poolPopup.HideOnCheckableItemSelection = false;
-
+        Action? applyFilter = null;
         var charPools = GameHelper.GetAvailableCharacterCardPools();
-        var selectedPools = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var poolItems = charPools.Select(p => (Value: p.Item1, DisplayName: p.Item2)).ToList();
+        var selectedPools = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var poolFilter = AddMultiSelectFilter(
+            filterRow,
+            "All Pools",
+            "Pools",
+            160,
+            poolItems,
+            selectedPools,
+            () => applyFilter?.Invoke(),
+            () => _hasUserEditedPoolFilter = true);
 
-        poolPopup.AddItem("Select All", 0);
-        poolPopup.AddItem("Clear", 1);
-        poolPopup.AddSeparator();
-
-        int poolItemOffset = 3;
-        int pIdx = 0;
-        foreach (var (poolId, displayName) in charPools)
+        var selectedTypes = new HashSet<MegaCrit.Sts2.Core.Entities.Cards.CardType>();
+        var cardTypes = new[]
         {
-            poolPopup.AddCheckItem(displayName, poolItemOffset + pIdx);
-            poolPopup.SetItemMetadata(poolItemOffset + pIdx, poolId);
-            pIdx++;
-        }
-
-        string? activePoolId = GameHelper.GetCurrentPlayerCharacterPoolId();
-        if (!string.IsNullOrEmpty(activePoolId))
-        {
-            for (int i = poolItemOffset; i < poolPopup.ItemCount; i++)
-            {
-                if (poolPopup.GetItemMetadata(i).AsString() == activePoolId)
-                {
-                    poolPopup.SetItemChecked(i, true);
-                    selectedPools.Add(activePoolId);
-                    break;
-                }
-            }
-        }
-
-        void UpdatePoolButtonText()
-        {
-            if (selectedPools.Count == 0)
-            {
-                poolFilterButton.Text = "All Pools";
-            }
-            else if (selectedPools.Count == 1)
-            {
-                string cur = selectedPools.First();
-                string name = cur;
-                for (int i = poolItemOffset; i < poolPopup.ItemCount; i++)
-                {
-                    if (poolPopup.GetItemMetadata(i).AsString() == cur)
-                    {
-                        name = poolPopup.GetItemText(i);
-                        break;
-                    }
-                }
-                poolFilterButton.Text = name;
-            }
-            else
-            {
-                poolFilterButton.Text = $"{selectedPools.Count} Pools";
-            }
-        }
-
-        var typeFilterButton = new MenuButton
-        {
-            Text = "All Types",
-            CustomMinimumSize = new Vector2(140, 0),
-            Flat = false
-        };
-        var typePopup = typeFilterButton.GetPopup();
-        typePopup.HideOnCheckableItemSelection = false;
-
-        var selectedTypes = new System.Collections.Generic.HashSet<MegaCrit.Sts2.Core.Entities.Cards.CardType>();
-        typePopup.AddItem("Select All", 0);
-        typePopup.AddItem("Clear", 1);
-        typePopup.AddSeparator();
-
-        var cardTypes = new[] 
-        { 
             MegaCrit.Sts2.Core.Entities.Cards.CardType.Attack,
             MegaCrit.Sts2.Core.Entities.Cards.CardType.Skill,
             MegaCrit.Sts2.Core.Entities.Cards.CardType.Power,
             MegaCrit.Sts2.Core.Entities.Cards.CardType.Status,
             MegaCrit.Sts2.Core.Entities.Cards.CardType.Curse
         };
+        AddMultiSelectFilter(
+            filterRow,
+            "All Types",
+            "Types",
+            140,
+            cardTypes.Select(t => (Value: t, DisplayName: t.ToString())).ToList(),
+            selectedTypes,
+            () => applyFilter?.Invoke());
 
-        int typeItemOffset = 3;
-        for (int i = 0; i < cardTypes.Length; i++)
-        {
-            typePopup.AddCheckItem(cardTypes[i].ToString(), typeItemOffset + i);
-            typePopup.SetItemMetadata(typeItemOffset + i, (int)cardTypes[i]);
-        }
-
-        void UpdateTypeButtonText()
-        {
-            if (selectedTypes.Count == 0)
-            {
-                typeFilterButton.Text = "All Types";
-            }
-            else if (selectedTypes.Count == 1)
-            {
-                typeFilterButton.Text = selectedTypes.First().ToString();
-            }
-            else
-            {
-                typeFilterButton.Text = $"{selectedTypes.Count} Types";
-            }
-        }
-
-        var rarityFilterButton = new MenuButton
-        {
-            Text = "All Rarities",
-            CustomMinimumSize = new Vector2(140, 0),
-            Flat = false
-        };
-        var rarityPopup = rarityFilterButton.GetPopup();
-        rarityPopup.HideOnCheckableItemSelection = false;
-
-        var selectedRarities = new System.Collections.Generic.HashSet<MegaCrit.Sts2.Core.Entities.Cards.CardRarity>();
-        rarityPopup.AddItem("Select All", 0);
-        rarityPopup.AddItem("Clear", 1);
-        rarityPopup.AddSeparator();
-
+        var selectedRarities = new HashSet<MegaCrit.Sts2.Core.Entities.Cards.CardRarity>();
         var cardRarities = new[]
         {
             MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Basic,
@@ -203,37 +127,15 @@ public partial class ModSettingsDialog : CanvasLayer
             MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Event,
             MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Curse
         };
+        AddMultiSelectFilter(
+            filterRow,
+            "All Rarities",
+            "Rarities",
+            140,
+            cardRarities.Select(r => (Value: r, DisplayName: r.ToString())).ToList(),
+            selectedRarities,
+            () => applyFilter?.Invoke());
 
-        int rarityItemOffset = 3;
-        for (int i = 0; i < cardRarities.Length; i++)
-        {
-            rarityPopup.AddCheckItem(cardRarities[i].ToString(), rarityItemOffset + i);
-            rarityPopup.SetItemMetadata(rarityItemOffset + i, (int)cardRarities[i]);
-        }
-
-        void UpdateRarityButtonText()
-        {
-            if (selectedRarities.Count == 0)
-            {
-                rarityFilterButton.Text = "All Rarities";
-            }
-            else if (selectedRarities.Count == 1)
-            {
-                rarityFilterButton.Text = selectedRarities.First().ToString();
-            }
-            else
-            {
-                rarityFilterButton.Text = $"{selectedRarities.Count} Rarities";
-            }
-        }
-
-        UpdatePoolButtonText();
-        UpdateTypeButtonText();
-        UpdateRarityButtonText();
-
-        filterRow.AddChild(poolFilterButton);
-        filterRow.AddChild(typeFilterButton);
-        filterRow.AddChild(rarityFilterButton);
         root.AddChild(filterRow);
         root.AddChild(new HSeparator());
 
@@ -376,22 +278,15 @@ public partial class ModSettingsDialog : CanvasLayer
 
             string cardId = c;
             var addBtn = new Button { Text = "+Deck", TooltipText = "Add to deck" };
-            addBtn.Pressed += () => { CardDirector.AddCardToDeck(cardId); RefreshRealTimeCardTabs(); };
+            addBtn.Pressed += () => CardDirector.AddCardToDeck(cardId);
             var addUpBtn = new Button { Text = "+Deck(Up)", TooltipText = "Add upgraded to deck" };
-            addUpBtn.Pressed += () => { CardDirector.AddCardToDeck(cardId, true); RefreshRealTimeCardTabs(); };
+            addUpBtn.Pressed += () => CardDirector.AddCardToDeck(cardId, true);
             var handBtn = new Button { Text = "+Hand", TooltipText = "Add to hand" };
-            handBtn.Pressed += () => { CardDirector.SpawnCardInHand(cardId); RefreshRealTimeCardTabs(); };
-            var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
-            enchBtn.Pressed += () => 
-            {
-                var inst = canonical != null ? GameHelper.CreateCardForPlayer(canonical) : null;
-                if (inst != null) ShowEnchantmentPicker(inst);
-            };
+            handBtn.Pressed += () => CardDirector.SpawnCardInHand(cardId);
 
             actionGrid.AddChild(addBtn);
             actionGrid.AddChild(addUpBtn);
             actionGrid.AddChild(handBtn);
-            actionGrid.AddChild(enchBtn);
             cardVbox.AddChild(actionGrid);
 
             grid.AddChild(panel);
@@ -402,7 +297,7 @@ public partial class ModSettingsDialog : CanvasLayer
             _availableCardEntries.Add(entry);
         }
 
-        Action applyFilter = () =>
+        applyFilter = () =>
         {
             string q = searchInput.Text.Trim();
 
@@ -419,103 +314,123 @@ public partial class ModSettingsDialog : CanvasLayer
             }
         };
 
-        poolPopup.IndexPressed += (long index) =>
+        _syncDefaultCardPoolFilter = () =>
         {
-            int idx = (int)index;
-            if (idx == 0)
+            if (_hasUserEditedPoolFilter) return;
+            string? activePoolId = GameHelper.GetCurrentPlayerCharacterPoolId();
+            selectedPools.Clear();
+            for (int i = 0; i < charPools.Count; i++)
             {
-                for (int i = poolItemOffset; i < poolPopup.ItemCount; i++)
+                bool match = !string.IsNullOrEmpty(activePoolId) &&
+                             charPools[i].Item1.Equals(activePoolId, StringComparison.OrdinalIgnoreCase);
+                poolFilter.Popup.SetItemChecked(3 + i, match);
+                if (match)
                 {
-                    poolPopup.SetItemChecked(i, true);
-                    selectedPools.Add(poolPopup.GetItemMetadata(i).AsString());
+                    selectedPools.Add(charPools[i].Item1);
                 }
             }
-            else if (idx == 1)
-            {
-                for (int i = poolItemOffset; i < poolPopup.ItemCount; i++)
-                {
-                    poolPopup.SetItemChecked(i, false);
-                }
-                selectedPools.Clear();
-            }
-            else if (idx >= poolItemOffset)
-            {
-                bool isChecked = !poolPopup.IsItemChecked(idx);
-                poolPopup.SetItemChecked(idx, isChecked);
-                string poolId = poolPopup.GetItemMetadata(idx).AsString();
-                if (isChecked) selectedPools.Add(poolId);
-                else selectedPools.Remove(poolId);
-            }
-            UpdatePoolButtonText();
-            applyFilter();
-        };
-
-        typePopup.IndexPressed += (long index) =>
-        {
-            int idx = (int)index;
-            if (idx == 0)
-            {
-                for (int i = typeItemOffset; i < typePopup.ItemCount; i++)
-                {
-                    typePopup.SetItemChecked(i, true);
-                    selectedTypes.Add((MegaCrit.Sts2.Core.Entities.Cards.CardType)typePopup.GetItemMetadata(i).AsInt32());
-                }
-            }
-            else if (idx == 1)
-            {
-                for (int i = typeItemOffset; i < typePopup.ItemCount; i++)
-                {
-                    typePopup.SetItemChecked(i, false);
-                }
-                selectedTypes.Clear();
-            }
-            else if (idx >= typeItemOffset)
-            {
-                bool isChecked = !typePopup.IsItemChecked(idx);
-                typePopup.SetItemChecked(idx, isChecked);
-                var cType = (MegaCrit.Sts2.Core.Entities.Cards.CardType)typePopup.GetItemMetadata(idx).AsInt32();
-                if (isChecked) selectedTypes.Add(cType);
-                else selectedTypes.Remove(cType);
-            }
-            UpdateTypeButtonText();
-            applyFilter();
-        };
-
-        rarityPopup.IndexPressed += (long index) =>
-        {
-            int idx = (int)index;
-            if (idx == 0)
-            {
-                for (int i = rarityItemOffset; i < rarityPopup.ItemCount; i++)
-                {
-                    rarityPopup.SetItemChecked(i, true);
-                    selectedRarities.Add((MegaCrit.Sts2.Core.Entities.Cards.CardRarity)rarityPopup.GetItemMetadata(i).AsInt32());
-                }
-            }
-            else if (idx == 1)
-            {
-                for (int i = rarityItemOffset; i < rarityPopup.ItemCount; i++)
-                {
-                    rarityPopup.SetItemChecked(i, false);
-                }
-                selectedRarities.Clear();
-            }
-            else if (idx >= rarityItemOffset)
-            {
-                bool isChecked = !rarityPopup.IsItemChecked(idx);
-                rarityPopup.SetItemChecked(idx, isChecked);
-                var cRarity = (MegaCrit.Sts2.Core.Entities.Cards.CardRarity)rarityPopup.GetItemMetadata(idx).AsInt32();
-                if (isChecked) selectedRarities.Add(cRarity);
-                else selectedRarities.Remove(cRarity);
-            }
-            UpdateRarityButtonText();
+            poolFilter.UpdateText();
             applyFilter();
         };
 
         searchInput.TextChanged += _ => applyFilter();
-        applyFilter();
+        _syncDefaultCardPoolFilter();
 
         return root;
+    }
+
+    private (MenuButton Button, PopupMenu Popup, Action UpdateText) AddMultiSelectFilter<T>(
+        HBoxContainer parentRow,
+        string allLabel,
+        string pluralNoun,
+        float minWidth,
+        IReadOnlyList<(T Value, string DisplayName)> items,
+        HashSet<T> selectedSet,
+        Action onChanged,
+        Action? onUserInteract = null)
+    {
+        const int itemOffset = 3;
+        var button = new MenuButton
+        {
+            Text = allLabel,
+            CustomMinimumSize = new Vector2(minWidth, 0),
+            Flat = false
+        };
+        var popup = button.GetPopup();
+        popup.HideOnCheckableItemSelection = false;
+        popup.AddItem("Select All", 0);
+        popup.AddItem("Clear", 1);
+        popup.AddSeparator();
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            popup.AddCheckItem(items[i].DisplayName, itemOffset + i);
+        }
+
+        void UpdateText()
+        {
+            if (selectedSet.Count == 0)
+            {
+                button.Text = allLabel;
+            }
+            else if (selectedSet.Count == 1)
+            {
+                T single = selectedSet.First();
+                string? displayName = null;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (EqualityComparer<T>.Default.Equals(items[i].Value, single))
+                    {
+                        displayName = items[i].DisplayName;
+                        break;
+                    }
+                }
+                button.Text = displayName ?? single?.ToString() ?? allLabel;
+            }
+            else
+            {
+                button.Text = $"{selectedSet.Count} {pluralNoun}";
+            }
+        }
+
+        popup.IndexPressed += (long index) =>
+        {
+            onUserInteract?.Invoke();
+            int idx = (int)index;
+            if (idx == 0)
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    popup.SetItemChecked(itemOffset + i, true);
+                    selectedSet.Add(items[i].Value);
+                }
+            }
+            else if (idx == 1)
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    popup.SetItemChecked(itemOffset + i, false);
+                }
+                selectedSet.Clear();
+            }
+            else if (idx >= itemOffset)
+            {
+                int listIdx = idx - itemOffset;
+                if (listIdx >= 0 && listIdx < items.Count)
+                {
+                    bool isChecked = !popup.IsItemChecked(idx);
+                    popup.SetItemChecked(idx, isChecked);
+                    if (isChecked) selectedSet.Add(items[listIdx].Value);
+                    else selectedSet.Remove(items[listIdx].Value);
+                }
+            }
+            UpdateText();
+            onChanged();
+        };
+
+        UpdateText();
+        parentRow.AddChild(button);
+        return (button, popup, UpdateText);
     }
 
     private Control BuildDeckSubTab()
@@ -527,7 +442,11 @@ public partial class ModSettingsDialog : CanvasLayer
         _deckTitleLabel = new Label { Text = "Current Deck:", Modulate = new Color(0.4f, 1f, 0.4f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         titleBox.AddChild(_deckTitleLabel);
         
-        var rmAllBtn = new Button { Text = " Remove All " };
+        var rmAllBtn = new Button
+        {
+            Text = "Remove All",
+            Icon = ModIcons.Get("delete", new Color(1f, 0.45f, 0.45f))
+        };
         rmAllBtn.Pressed += () => ShowDeckConfirmation(
             "Remove All Cards",
             "Remove all cards from your deck?",
@@ -536,7 +455,11 @@ public partial class ModSettingsDialog : CanvasLayer
             isDestructive: true);
         titleBox.AddChild(rmAllBtn);
 
-        var upgradeAllBtn = new Button { Text = " Upgrade All " };
+        var upgradeAllBtn = new Button
+        {
+            Text = "Upgrade All",
+            Icon = ModIcons.Get("upgrade", new Color(0.45f, 0.95f, 0.55f))
+        };
         upgradeAllBtn.Pressed += () => ShowDeckConfirmation(
             "Upgrade All",
             "Upgrade all upgradable cards in your deck?",
@@ -545,7 +468,11 @@ public partial class ModSettingsDialog : CanvasLayer
             isDestructive: false);
         titleBox.AddChild(upgradeAllBtn);
 
-        var removeCursesBtn = new Button { Text = " Purge Curses " };
+        var removeCursesBtn = new Button
+        {
+            Text = "Purge Curses",
+            Icon = ModIcons.Get("delete", new Color(1f, 0.65f, 0.35f))
+        };
         removeCursesBtn.Pressed += () => ShowDeckConfirmation(
             "Purge Curses & Statuses",
             "Remove all Curses and Statuses?",
@@ -554,7 +481,11 @@ public partial class ModSettingsDialog : CanvasLayer
             isDestructive: true);
         titleBox.AddChild(removeCursesBtn);
 
-        var refreshBtn = new Button { Text = " Refresh " };
+        var refreshBtn = new Button
+        {
+            Text = "Refresh",
+            Icon = ModIcons.Get("refresh", new Color(0.55f, 0.85f, 1f))
+        };
         refreshBtn.Pressed += () => RefreshRealTimeCardTabs();
         titleBox.AddChild(refreshBtn);
         root.AddChild(titleBox);
@@ -568,15 +499,19 @@ public partial class ModSettingsDialog : CanvasLayer
         return root;
     }
 
-    private Control BuildHandSubTab()
+    private Control BuildCombatPileSubTab(string tabName, string headerText, Color headerColor, out Label titleLabel, out GridContainer grid)
     {
-        var root = new VBoxContainer { Name = "Hand", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        var root = new VBoxContainer { Name = tabName, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
-        _handTitleLabel = new Label { Text = "Combat Hand:", Modulate = new Color(0.4f, 0.9f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        titleBox.AddChild(_handTitleLabel);
-        var refreshBtn = new Button { Text = " Refresh " };
+        titleLabel = new Label { Text = headerText, Modulate = headerColor, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        titleBox.AddChild(titleLabel);
+        var refreshBtn = new Button
+        {
+            Text = "Refresh",
+            Icon = ModIcons.Get("refresh", new Color(0.55f, 0.85f, 1f))
+        };
         refreshBtn.Pressed += () => RefreshRealTimeCardTabs();
         titleBox.AddChild(refreshBtn);
         root.AddChild(titleBox);
@@ -585,74 +520,8 @@ public partial class ModSettingsDialog : CanvasLayer
         var scroll = new ScrollContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         root.AddChild(scroll);
 
-        _handGrid = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        scroll.AddChild(_handGrid);
-        return root;
-    }
-
-    private Control BuildDrawPileSubTab()
-    {
-        var root = new VBoxContainer { Name = "Draw", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        root.AddThemeConstantOverride("separation", 8);
-
-        var titleBox = new HBoxContainer();
-        _drawTitleLabel = new Label { Text = "Draw Pile:", Modulate = new Color(1f, 0.9f, 0.4f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        titleBox.AddChild(_drawTitleLabel);
-        var refreshBtn = new Button { Text = " Refresh " };
-        refreshBtn.Pressed += () => RefreshRealTimeCardTabs();
-        titleBox.AddChild(refreshBtn);
-        root.AddChild(titleBox);
-        root.AddChild(new HSeparator());
-
-        var scroll = new ScrollContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        root.AddChild(scroll);
-
-        _drawGrid = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        scroll.AddChild(_drawGrid);
-        return root;
-    }
-
-    private Control BuildDiscardPileSubTab()
-    {
-        var root = new VBoxContainer { Name = "Discard", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        root.AddThemeConstantOverride("separation", 8);
-
-        var titleBox = new HBoxContainer();
-        _discardTitleLabel = new Label { Text = "Discard Pile:", Modulate = new Color(1f, 0.4f, 0.4f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        titleBox.AddChild(_discardTitleLabel);
-        var refreshBtn = new Button { Text = " Refresh " };
-        refreshBtn.Pressed += () => RefreshRealTimeCardTabs();
-        titleBox.AddChild(refreshBtn);
-        root.AddChild(titleBox);
-        root.AddChild(new HSeparator());
-
-        var scroll = new ScrollContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        root.AddChild(scroll);
-
-        _discardGrid = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        scroll.AddChild(_discardGrid);
-        return root;
-    }
-
-    private Control BuildExhaustPileSubTab()
-    {
-        var root = new VBoxContainer { Name = "Exhaust", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        root.AddThemeConstantOverride("separation", 8);
-
-        var titleBox = new HBoxContainer();
-        _exhaustTitleLabel = new Label { Text = "Exhaust Pile:", Modulate = new Color(0.85f, 0.5f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        titleBox.AddChild(_exhaustTitleLabel);
-        var refreshBtn = new Button { Text = " Refresh " };
-        refreshBtn.Pressed += () => RefreshRealTimeCardTabs();
-        titleBox.AddChild(refreshBtn);
-        root.AddChild(titleBox);
-        root.AddChild(new HSeparator());
-
-        var scroll = new ScrollContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        root.AddChild(scroll);
-
-        _exhaustGrid = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        scroll.AddChild(_exhaustGrid);
+        grid = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        scroll.AddChild(grid);
         return root;
     }
 
@@ -673,71 +542,85 @@ public partial class ModSettingsDialog : CanvasLayer
         if (_discardTitleLabel != null) _discardTitleLabel.Text = inCombat ? $"Discard ({discardCards?.Count ?? 0})" : "Discard (Not in combat)";
         if (_exhaustTitleLabel != null) _exhaustTitleLabel.Text = inCombat ? $"Exhaust ({exhaustCards?.Count ?? 0})" : "Exhaust (Not in combat)";
 
-        RefreshGrid(_deckGrid, deckCards, true, "deck");
-        RefreshGrid(_handGrid, handCards, false, "hand");
-        RefreshGrid(_drawGrid, drawCards, false, "draw");
-        RefreshGrid(_discardGrid, discardCards, false, "discard");
-        RefreshGrid(_exhaustGrid, exhaustCards, false, "exhaust");
-
-        var deckCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        if (deckCards != null)
+        switch (_cardsSubTabs?.CurrentTab ?? 0)
         {
-            foreach (var card in deckCards)
-            {
-                if (card != null)
+            case 0:
+                var deckCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                if (deckCards != null)
                 {
-                    string name = card.GetType().Name;
-                    deckCounts[name] = deckCounts.TryGetValue(name, out int c) ? c + 1 : 1;
-                }
-            }
-        }
-
-        var handCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        if (inCombat && handCards != null)
-        {
-            foreach (var card in handCards)
-            {
-                if (card != null)
-                {
-                    string name = card.GetType().Name;
-                    handCounts[name] = handCounts.TryGetValue(name, out int c) ? c + 1 : 1;
-                }
-            }
-        }
-
-        foreach (var entry in _availableCardEntries)
-        {
-            if (entry.Label != null)
-            {
-                deckCounts.TryGetValue(entry.Id, out int deckCount);
-                handCounts.TryGetValue(entry.Id, out int handCount);
-
-                string baseTitle = !string.IsNullOrWhiteSpace(entry.DisplayName) ? entry.DisplayName : entry.Id;
-                string displayText = baseTitle;
-
-                if (deckCount > 0)
-                {
-                    displayText += $" (x{deckCount})";
-                }
-                if (handCount > 0)
-                {
-                    displayText += handCount > 1 ? $" (H x{handCount})" : " (H)";
+                    foreach (var card in deckCards)
+                    {
+                        if (card != null)
+                        {
+                            string name = card.GetType().Name;
+                            deckCounts[name] = deckCounts.TryGetValue(name, out int c) ? c + 1 : 1;
+                        }
+                    }
                 }
 
-                entry.Label.Text = displayText;
-                if (handCount > 0)
+                var handCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                if (inCombat && handCards != null)
                 {
-                    entry.Label.Modulate = new Color(0.4f, 1f, 0.9f);
+                    foreach (var card in handCards)
+                    {
+                        if (card != null)
+                        {
+                            string name = card.GetType().Name;
+                            handCounts[name] = handCounts.TryGetValue(name, out int c) ? c + 1 : 1;
+                        }
+                    }
                 }
-                else if (deckCount > 0)
+
+                foreach (var entry in _availableCardEntries)
                 {
-                    entry.Label.Modulate = new Color(0.8f, 1f, 0.6f);
+                    if (entry.Label != null)
+                    {
+                        deckCounts.TryGetValue(entry.Id, out int deckCount);
+                        handCounts.TryGetValue(entry.Id, out int handCount);
+
+                        string baseTitle = !string.IsNullOrWhiteSpace(entry.DisplayName) ? entry.DisplayName : entry.Id;
+                        string displayText = baseTitle;
+
+                        if (deckCount > 0)
+                        {
+                            displayText += $" (x{deckCount})";
+                        }
+                        if (handCount > 0)
+                        {
+                            displayText += handCount > 1 ? $" (H x{handCount})" : " (H)";
+                        }
+
+                        entry.Label.Text = displayText;
+                        if (handCount > 0)
+                        {
+                            entry.Label.Modulate = new Color(0.4f, 1f, 0.9f);
+                        }
+                        else if (deckCount > 0)
+                        {
+                            entry.Label.Modulate = new Color(0.8f, 1f, 0.6f);
+                        }
+                        else
+                        {
+                            entry.Label.Modulate = entry.DefaultColor;
+                        }
+                    }
                 }
-                else
-                {
-                    entry.Label.Modulate = entry.DefaultColor;
-                }
-            }
+                break;
+            case 1:
+                RefreshGrid(_deckGrid, deckCards, true, "deck");
+                break;
+            case 2:
+                RefreshGrid(_handGrid, handCards, false, "hand");
+                break;
+            case 3:
+                RefreshGrid(_drawGrid, drawCards, false, "draw");
+                break;
+            case 4:
+                RefreshGrid(_discardGrid, discardCards, false, "discard");
+                break;
+            case 5:
+                RefreshGrid(_exhaustGrid, exhaustCards, false, "exhaust");
+                break;
         }
     }
 
@@ -961,125 +844,55 @@ public partial class ModSettingsDialog : CanvasLayer
                 if (inCombat)
                 {
                     var handBtn = new Button { Text = "+Hand", TooltipText = "Add copy to hand" };
-                    handBtn.Pressed += () => { CardDirector.SpawnCardInHand(targetCard.GetType().Name); RefreshRealTimeCardTabs(); };
+                    handBtn.Pressed += () => CardDirector.SpawnCardInHand(targetCard.GetType().Name);
                     var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Exhaust card" };
-                    exhaustBtn.Pressed += () => { CardDirector.ExhaustCard(targetCard); RefreshRealTimeCardTabs(); };
+                    exhaustBtn.Pressed += () => CardDirector.ExhaustCard(targetCard);
                     actionGrid.AddChild(handBtn);
                     actionGrid.AddChild(exhaustBtn);
-                }
-
-                var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle upgrade" };
-                upBtn.Pressed += () => { CardDirector.ToggleUpgradeCard(targetCard); RefreshRealTimeCardTabs(); };
-                var rmBtn = new Button { Text = "Remove", TooltipText = "Remove card" };
-                rmBtn.Pressed += () => { CardDirector.RemoveCard(targetCard); RefreshRealTimeCardTabs(); };
-                actionGrid.AddChild(upBtn);
-                actionGrid.AddChild(rmBtn);
-
-                var attrBtn = new Button { Text = "Attrs", TooltipText = "Toggle keywords" };
-                attrBtn.Pressed += () => ShowAttributePicker(targetCard);
-                var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
-                enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
-                actionGrid.AddChild(attrBtn);
-                actionGrid.AddChild(enchBtn);
-
-                AddExtraCardRowActions(actionGrid, targetCard, duplicateToHand: false);
-
-                if (targetCard.Enchantment != null)
-                {
-                    var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment" };
-                    disBtn.Pressed += () => { CardDirector.ClearEnchantment(targetCard); RefreshRealTimeCardTabs(); };
-                    actionGrid.AddChild(disBtn);
                 }
             }
             else if (pileType == "hand")
             {
                 var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Exhaust card" };
-                exhaustBtn.Pressed += () => { CardDirector.ExhaustCard(targetCard); RefreshRealTimeCardTabs(); };
-                var rmBtn = new Button { Text = "Remove", TooltipText = "Remove card" };
-                rmBtn.Pressed += () => { CardDirector.RemoveCard(targetCard); RefreshRealTimeCardTabs(); };
+                exhaustBtn.Pressed += () => CardDirector.ExhaustCard(targetCard);
                 actionGrid.AddChild(exhaustBtn);
-                actionGrid.AddChild(rmBtn);
-
-                var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle upgrade" };
-                upBtn.Pressed += () => { CardDirector.ToggleUpgradeCard(targetCard); RefreshRealTimeCardTabs(); };
-                var attrBtn = new Button { Text = "Attrs", TooltipText = "Toggle keywords" };
-                attrBtn.Pressed += () => ShowAttributePicker(targetCard);
-                actionGrid.AddChild(upBtn);
-                actionGrid.AddChild(attrBtn);
-
-                var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
-                enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
-                actionGrid.AddChild(enchBtn);
-
-                AddExtraCardRowActions(actionGrid, targetCard, duplicateToHand: true);
-
-                if (targetCard.Enchantment != null)
-                {
-                    var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment" };
-                    disBtn.Pressed += () => { CardDirector.ClearEnchantment(targetCard); RefreshRealTimeCardTabs(); };
-                    actionGrid.AddChild(disBtn);
-                }
             }
             else if (pileType == "draw" || pileType == "discard")
             {
                 var handBtn = new Button { Text = "Draw", TooltipText = "Draw to hand" };
-                handBtn.Pressed += () => { CardDirector.DrawCardToHand(targetCard); RefreshRealTimeCardTabs(); };
+                handBtn.Pressed += () => CardDirector.DrawCardToHand(targetCard);
                 var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Exhaust card" };
-                exhaustBtn.Pressed += () => { CardDirector.ExhaustCard(targetCard); RefreshRealTimeCardTabs(); };
+                exhaustBtn.Pressed += () => CardDirector.ExhaustCard(targetCard);
                 actionGrid.AddChild(handBtn);
                 actionGrid.AddChild(exhaustBtn);
-
-                var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle upgrade" };
-                upBtn.Pressed += () => { CardDirector.ToggleUpgradeCard(targetCard); RefreshRealTimeCardTabs(); };
-                var rmBtn = new Button { Text = "Remove", TooltipText = "Remove card" };
-                rmBtn.Pressed += () => { CardDirector.RemoveCard(targetCard); RefreshRealTimeCardTabs(); };
-                actionGrid.AddChild(upBtn);
-                actionGrid.AddChild(rmBtn);
-
-                var attrBtn = new Button { Text = "Attrs", TooltipText = "Toggle keywords" };
-                attrBtn.Pressed += () => ShowAttributePicker(targetCard);
-                var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
-                enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
-                actionGrid.AddChild(attrBtn);
-                actionGrid.AddChild(enchBtn);
-
-                AddExtraCardRowActions(actionGrid, targetCard, duplicateToHand: false);
-
-                if (targetCard.Enchantment != null)
-                {
-                    var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment" };
-                    disBtn.Pressed += () => { CardDirector.ClearEnchantment(targetCard); RefreshRealTimeCardTabs(); };
-                    actionGrid.AddChild(disBtn);
-                }
             }
             else if (pileType == "exhaust")
             {
                 var handBtn = new Button { Text = "Draw to Hand", TooltipText = "Recover to hand" };
-                handBtn.Pressed += () => { CardDirector.DrawCardToHand(targetCard); RefreshRealTimeCardTabs(); };
-                var rmBtn = new Button { Text = "Remove", TooltipText = "Remove card" };
-                rmBtn.Pressed += () => { CardDirector.RemoveCard(targetCard); RefreshRealTimeCardTabs(); };
+                handBtn.Pressed += () => CardDirector.DrawCardToHand(targetCard);
                 actionGrid.AddChild(handBtn);
-                actionGrid.AddChild(rmBtn);
+            }
 
-                var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle upgrade" };
-                upBtn.Pressed += () => { CardDirector.ToggleUpgradeCard(targetCard); RefreshRealTimeCardTabs(); };
-                var attrBtn = new Button { Text = "Attrs", TooltipText = "Toggle keywords" };
-                attrBtn.Pressed += () => ShowAttributePicker(targetCard);
-                actionGrid.AddChild(upBtn);
-                actionGrid.AddChild(attrBtn);
+            var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle upgrade" };
+            upBtn.Pressed += () => CardDirector.ToggleUpgradeCard(targetCard);
+            var rmBtn = new Button { Text = "Remove", TooltipText = "Remove card" };
+            rmBtn.Pressed += () => CardDirector.RemoveCard(targetCard);
+            var attrBtn = new Button { Text = "Attrs", TooltipText = "Toggle keywords" };
+            attrBtn.Pressed += () => ShowAttributePicker(targetCard);
+            var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
+            enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
+            actionGrid.AddChild(upBtn);
+            actionGrid.AddChild(rmBtn);
+            actionGrid.AddChild(attrBtn);
+            actionGrid.AddChild(enchBtn);
 
-                var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
-                enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
-                actionGrid.AddChild(enchBtn);
+            AddExtraCardRowActions(actionGrid, targetCard, duplicateToHand: pileType is "hand" or "exhaust");
 
-                AddExtraCardRowActions(actionGrid, targetCard, duplicateToHand: true);
-
-                if (targetCard.Enchantment != null)
-                {
-                    var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment" };
-                    disBtn.Pressed += () => { CardDirector.ClearEnchantment(targetCard); RefreshRealTimeCardTabs(); };
-                    actionGrid.AddChild(disBtn);
-                }
+            if (targetCard.Enchantment != null)
+            {
+                var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment" };
+                disBtn.Pressed += () => CardDirector.ClearEnchantment(targetCard);
+                actionGrid.AddChild(disBtn);
             }
 
             vbox.AddChild(actionGrid);
@@ -1209,7 +1022,6 @@ public partial class ModSettingsDialog : CanvasLayer
         {
             if (string.IsNullOrWhiteSpace(selectedId)) return;
             CardDirector.EnchantCard(card, selectedId, (decimal)amountSpin.Value);
-            RefreshRealTimeCardTabs();
             CloseActiveModal();
         }
 
@@ -1355,7 +1167,6 @@ public partial class ModSettingsDialog : CanvasLayer
             clearBtn.Pressed += () =>
             {
                 CardDirector.ClearEnchantment(card);
-                RefreshRealTimeCardTabs();
                 CloseActiveModal();
             };
         }
@@ -1549,7 +1360,6 @@ public partial class ModSettingsDialog : CanvasLayer
                         CardDirector.RemoveKeyword(card, kw);
                     }
                 }
-                RefreshRealTimeCardTabs();
                 CloseActiveModal();
             },
             confirmIsDestructive: false,
@@ -1561,11 +1371,7 @@ public partial class ModSettingsDialog : CanvasLayer
         ShowConfirmModal(
             title,
             dialogText,
-            () =>
-            {
-                onConfirmed();
-                RefreshRealTimeCardTabs();
-            },
+            () => onConfirmed(),
             confirmText: confirmText,
             isDestructive: isDestructive);
     }
@@ -1573,17 +1379,17 @@ public partial class ModSettingsDialog : CanvasLayer
     private void AddExtraCardRowActions(GridContainer actionGrid, MegaCrit.Sts2.Core.Models.CardModel targetCard, bool duplicateToHand)
     {
         var cost0Btn = new Button { Text = "Cost 0", TooltipText = "Set cost to 0 for this combat" };
-        cost0Btn.Pressed += () => { CardDirector.SetCardCombatCost(targetCard, 0); RefreshRealTimeCardTabs(); };
+        cost0Btn.Pressed += () => CardDirector.SetCardCombatCost(targetCard, 0);
 
         var dupBtn = new Button
         {
             Text = "Dup",
             TooltipText = duplicateToHand ? "Duplicate to hand" : "Duplicate to deck"
         };
-        dupBtn.Pressed += () => { CardDirector.DuplicateCard(targetCard, duplicateToHand); RefreshRealTimeCardTabs(); };
+        dupBtn.Pressed += () => CardDirector.DuplicateCard(targetCard, duplicateToHand);
 
         var transformBtn = new Button { Text = "Transform", TooltipText = "Transform randomly" };
-        transformBtn.Pressed += () => { CardDirector.TransformCardRandom(targetCard); RefreshRealTimeCardTabs(); };
+        transformBtn.Pressed += () => CardDirector.TransformCardRandom(targetCard);
 
         actionGrid.AddChild(cost0Btn);
         actionGrid.AddChild(dupBtn);

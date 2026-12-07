@@ -25,6 +25,9 @@ public partial class ModSettingsDialog : CanvasLayer
         subTabs.AddChild(BuildAvailableRelicsSubTab());
         subTabs.AddChild(BuildActiveRelicsSubTab());
 
+        subTabs.SetTabIcon(0, ModIcons.Get("catalog", new Color(0.85f, 0.55f, 1f)));
+        subTabs.SetTabIcon(1, ModIcons.Get("equipped", new Color(0.85f, 0.55f, 1f)));
+
         AttachTabAnimations(subTabs, new Color(0.85f, 0.55f, 1f, 0.95f));
 
         subTabs.TabChanged += (subTabIdx) => RefreshRealTimeRelicTabs();
@@ -45,11 +48,15 @@ public partial class ModSettingsDialog : CanvasLayer
         var titleBox = new HBoxContainer();
         titleBox.AddChild(new Label { Text = "Relics:", Modulate = new Color(0.85f, 0.55f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
         
-        var addAllBtn = new Button { Text = " Add All " };
+        var addAllBtn = new Button
+        {
+            Text = "Add All",
+            Icon = ModIcons.Get("add", new Color(0.45f, 0.95f, 0.65f))
+        };
         addAllBtn.Pressed += () => ShowConfirmModal(
             "Add All Relics",
             "Add one of every relic?",
-            () => { RelicDirector.AddRelic("all"); RefreshRealTimeRelicTabs(); },
+            () => RelicDirector.AddRelic("all"),
             confirmText: "Add All",
             isDestructive: false);
         titleBox.AddChild(addAllBtn);
@@ -162,9 +169,9 @@ public partial class ModSettingsDialog : CanvasLayer
             btnVBox.AddThemeConstantOverride("separation", 2);
 
             var addBtn = new Button { Text = "+", TooltipText = "Add", CustomMinimumSize = new Vector2(28, 22) };
-            addBtn.Pressed += () => { RelicDirector.AddRelic(r); RefreshRealTimeRelicTabs(); };
+            addBtn.Pressed += () => RelicDirector.AddRelic(r);
             var rmBtn = new Button { Text = "-", TooltipText = "Remove", CustomMinimumSize = new Vector2(28, 22) };
-            rmBtn.Pressed += () => { RelicDirector.RemoveRelic(r); RefreshRealTimeRelicTabs(); };
+            rmBtn.Pressed += () => RelicDirector.RemoveRelic(r);
 
             btnVBox.AddChild(addBtn);
             btnVBox.AddChild(rmBtn);
@@ -203,16 +210,24 @@ public partial class ModSettingsDialog : CanvasLayer
         var titleBox = new HBoxContainer();
         titleBox.AddChild(new Label { Text = "Equipped Relics:", Modulate = new Color(0.85f, 0.55f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
         
-        var rmAllBtn = new Button { Text = " Remove All " };
+        var rmAllBtn = new Button
+        {
+            Text = "Remove All",
+            Icon = ModIcons.Get("delete", new Color(1f, 0.45f, 0.45f))
+        };
         rmAllBtn.Pressed += () => ShowConfirmModal(
             "Remove All Relics",
             "Remove all equipped relics?",
-            () => { RelicDirector.RemoveRelic("all"); RefreshRealTimeRelicTabs(); },
+            () => RelicDirector.RemoveRelic("all"),
             confirmText: "Remove All",
             isDestructive: true);
         titleBox.AddChild(rmAllBtn);
 
-        var refreshBtn = new Button { Text = " Refresh " };
+        var refreshBtn = new Button
+        {
+            Text = "Refresh",
+            Icon = ModIcons.Get("refresh", new Color(0.55f, 0.85f, 1f))
+        };
         refreshBtn.Pressed += () => RefreshRealTimeRelicTabs();
         titleBox.AddChild(refreshBtn);
         root.AddChild(titleBox);
@@ -352,7 +367,6 @@ public partial class ModSettingsDialog : CanvasLayer
                     {
                         ModLogger.Verbose("ModSettingsDialog", $"Remove relic clicked for '{relTypeName}'");
                         RelicDirector.RemoveRelic(relTypeName);
-                        RefreshRealTimeRelicTabs();
                     };
                     row.AddChild(rmBtn);
 

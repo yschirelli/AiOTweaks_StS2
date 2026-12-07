@@ -28,7 +28,7 @@ public static class EventDirector
         var eventModel = GameHelper.GetEventModel(eventId);
         ModLogger.Verbose("EventDirector", $"Normalized event ID: '{normalizedId}', EventModel resolved: {eventModel?.GetType().Name ?? "null"}");
 
-        ModLogger.Info($"Immediately forcing event: '{eventId}' (Normalized: '{normalizedId}')");
+        ModLogger.Debug($"Immediately forcing event: '{eventId}' (Normalized: '{normalizedId}')");
 
         try
         {
@@ -38,8 +38,7 @@ public static class EventDirector
                 ModLogger.Verbose("EventDirector", $"Direct room transition executing: adding map history entry for '{eventModel.Id}'...");
                 player?.RunState?.AppendToMapPointHistory(MegaCrit.Sts2.Core.Map.MapPointType.Unknown, RoomType.Event, eventModel.Id);
 
-                var mutableModel = eventModel.ToMutable() ?? eventModel;
-                _ = RunManager.Instance.EnterRoom(new EventRoom(mutableModel));
+                _ = RunManager.Instance.EnterRoom(new EventRoom(eventModel));
                 ModLogger.Info($"Directly transitioned to event room '{eventModel.Id}'.");
                 return;
             }
@@ -101,7 +100,7 @@ public static class EventDirector
         var model = GameHelper.GetEventModel(queuedId);
         if (model != null)
         {
-            forcedEventModel = model.ToMutable() ?? model;
+            forcedEventModel = model;
             ModLogger.Verbose("EventDirector", $"TryConsumeForcedEvent: Successfully resolved and consuming model '{forcedEventModel.Id}'.");
             ClearForcedEvent();
             return true;

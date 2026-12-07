@@ -73,7 +73,7 @@ public partial class DebugConsole : CanvasLayer
         ModLogger.OnLogged += OnLogReceived;
 
         SetConsoleVisibility(ConfigManager.Current.UI.ShowDebugConsoleOnStart);
-        ModLogger.Info("DebugConsole initialized and ready.");
+        ModLogger.Debug("DebugConsole initialized and ready.");
     }
 
     public override void _ExitTree()
@@ -92,7 +92,7 @@ public partial class DebugConsole : CanvasLayer
         if (_bossRescueCheckTimer >= 0.25)
         {
             _bossRescueCheckTimer = 0;
-            MapGenerationHooks.RescueBossRoomProceed();
+            EndlessModeHooks.RescueBossRoomProceed();
         }
     }
 
@@ -100,7 +100,7 @@ public partial class DebugConsole : CanvasLayer
     {
         if (@event is InputEventMouseButton mouseEvent && mouseEvent.Pressed)
         {
-            if (ModSettingsDialog.IsAssigningHotkey())
+            if (ModSettingsDialog.IsAssigningHotkey() || ModSettingsDialog.IsDialogOpen())
             {
                 return;
             }
@@ -230,7 +230,7 @@ public partial class DebugConsole : CanvasLayer
                 {
                     GameHelper.EnsureCustomRunMode();
                 }
-                MapGenerationHooks.RefreshMapNavigationState(newState);
+                FreeMapNavigationHooks.RefreshMapNavigationState(newState);
                 ConfigManager.SaveConfig();
                 GetViewport().SetInputAsHandled();
                 return true;
@@ -349,7 +349,8 @@ public partial class DebugConsole : CanvasLayer
         var title = new Label { Text = " [AIOTweaks] Slay the Spire 2 Sandbox & Debug Console ", Modulate = new Color(0.3f, 0.85f, 1f) };
         _copyLogBtn = new Button
         {
-            Text = " Copy Log ",
+            Text = "Copy Log",
+            Icon = AIOTweaks.UI.Menu.ModIcons.Get("copy", new Color(0.55f, 0.85f, 1f)),
             TooltipText = "Copy currently visible console log lines to the clipboard"
         };
         _copyLogBtn.Pressed += CopyFilteredLogsToClipboard;
@@ -498,7 +499,7 @@ public partial class DebugConsole : CanvasLayer
             case "nextact":
                 if (RunManager.Instance?.ActChangeSynchronizer != null)
                 {
-                    AccessTools.Field(typeof(ActChangeSynchronizer), "_lastTransitioningActIndex")
+                    EndlessModeHooks.ActChangeSyncLastActField
                         ?.SetValue(RunManager.Instance.ActChangeSynchronizer, -1);
                     RunManager.Instance.ActChangeSynchronizer.SetLocalPlayerReady();
                     LogToConsole("[color=green]Invoked ActChangeSynchronizer.SetLocalPlayerReady(). Transitioning to next act...[/color]");
@@ -733,6 +734,7 @@ public partial class DebugConsole : CanvasLayer
                         if (snap?.PreRunTweaks?.EndlessMode != null)
                         {
                             snap.PreRunTweaks.EndlessMode.Enabled = true;
+                            RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
                             RunTweaksSaveManager.SaveActiveSnapshot();
                         }
                         ConfigManager.SaveConfig();
@@ -793,14 +795,14 @@ public partial class DebugConsole : CanvasLayer
                     {
                         RunTweaksSaveManager.SetFreeMapNavigation(true);
                         GameHelper.EnsureCustomRunMode();
-                        MapGenerationHooks.RefreshMapNavigationState(true);
+                        FreeMapNavigationHooks.RefreshMapNavigationState(true);
                         ConfigManager.SaveConfig();
                         LogToConsole("[color=green]Free Map Navigation ENABLED (Free Roam). Click ANY room freely on the map.[/color]");
                     }
                     else if (sub == "off" || sub == "false" || sub == "disable" || sub == "0")
                     {
                         RunTweaksSaveManager.SetFreeMapNavigation(false);
-                        MapGenerationHooks.RefreshMapNavigationState(false);
+                        FreeMapNavigationHooks.RefreshMapNavigationState(false);
                         ConfigManager.SaveConfig();
                         LogToConsole("[color=yellow]Free Map Navigation DISABLED. Returned to normal path selection.[/color]");
                     }
@@ -818,7 +820,7 @@ public partial class DebugConsole : CanvasLayer
                     {
                         GameHelper.EnsureCustomRunMode();
                     }
-                    MapGenerationHooks.RefreshMapNavigationState(newState);
+                    FreeMapNavigationHooks.RefreshMapNavigationState(newState);
                     ConfigManager.SaveConfig();
                     LogToConsole($"[color=cyan]Free Map Navigation toggled: {(newState ? "[color=green]ENABLED[/color]" : "[color=yellow]DISABLED[/color]")}[/color]");
                 }
@@ -873,6 +875,7 @@ public partial class DebugConsole : CanvasLayer
                     if (RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks != null)
                     {
                         RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks.PlayerDamageMultiplier = clampedDmg;
+                        RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
                         RunTweaksSaveManager.SaveActiveSnapshot();
                     }
                     ConfigManager.SaveConfig();
@@ -895,6 +898,7 @@ public partial class DebugConsole : CanvasLayer
                     if (RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks != null)
                     {
                         RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks.PlayerDefendMultiplier = clampedDef;
+                        RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
                         RunTweaksSaveManager.SaveActiveSnapshot();
                     }
                     ConfigManager.SaveConfig();
@@ -1311,6 +1315,7 @@ public partial class DebugConsole : CanvasLayer
                     if (RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks != null)
                     {
                         RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks.EnemyHealthMultiplier = clamped;
+                        RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
                         RunTweaksSaveManager.SaveActiveSnapshot();
                     }
                     ConfigManager.SaveConfig();
@@ -1332,6 +1337,7 @@ public partial class DebugConsole : CanvasLayer
                     if (RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks != null)
                     {
                         RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks.EnemyDamageMultiplier = clamped;
+                        RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
                         RunTweaksSaveManager.SaveActiveSnapshot();
                     }
                     ConfigManager.SaveConfig();
@@ -1353,6 +1359,7 @@ public partial class DebugConsole : CanvasLayer
                     if (RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks != null)
                     {
                         RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks.EnemyDefendMultiplier = clamped;
+                        RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
                         RunTweaksSaveManager.SaveActiveSnapshot();
                     }
                     ConfigManager.SaveConfig();
@@ -1397,7 +1404,7 @@ public partial class DebugConsole : CanvasLayer
                 if (parts.Length > 1)
                 {
                     string encId = string.Join(" ", parts.Skip(1));
-                    if (InventoryDirector.StartEncounter(encId))
+                    if (GameHelper.StartEncounter(encId))
                     {
                         SetConsoleVisibility(false);
                         LogToConsole($"[color=green]Started encounter '{encId}'.[/color]");
@@ -1417,7 +1424,7 @@ public partial class DebugConsole : CanvasLayer
                 if (parts.Length > 1)
                 {
                     string bossId = string.Join(" ", parts.Skip(1));
-                    if (InventoryDirector.SetActBoss(bossId))
+                    if (GameHelper.SetActBoss(bossId))
                     {
                         LogToConsole($"[color=green]Act boss set to '{bossId}'.[/color]");
                     }
@@ -1433,7 +1440,7 @@ public partial class DebugConsole : CanvasLayer
                 break;
 
             case "restsite":
-                if (InventoryDirector.OpenRestSite())
+                if (GameHelper.OpenRestSite())
                 {
                     SetConsoleVisibility(false);
                     LogToConsole("[color=green]Opened Rest Site room.[/color]");
@@ -1445,7 +1452,7 @@ public partial class DebugConsole : CanvasLayer
                 break;
 
             case "treasure":
-                if (InventoryDirector.OpenTreasureRoom())
+                if (GameHelper.OpenTreasureRoom())
                 {
                     SetConsoleVisibility(false);
                     LogToConsole("[color=green]Opened Treasure room.[/color]");

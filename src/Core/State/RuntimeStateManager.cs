@@ -74,8 +74,6 @@ public static class RuntimeStateManager
     public static int? ForcedGoldDropAmount { get; set; } = null;
     public static int? OverrideCardDrawCount { get; set; } = null;
 
-    public static event Action? OnStateReset;
-
     public static float SetGameSpeed(float scale)
     {
         float clamped = Math.Clamp(scale, 0.5f, 4.0f);
@@ -182,7 +180,6 @@ public static class RuntimeStateManager
             ConfigManager.SaveConfig();
         }
 
-        ModLogger.Info("RuntimeStateManager: Clean session reset executed. All cheats and overrides cleared.");
-        OnStateReset?.Invoke();
+        ModLogger.Debug("RuntimeStateManager: Clean session reset executed. All cheats and overrides cleared.");
     }
 }
