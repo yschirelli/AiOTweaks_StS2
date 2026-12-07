@@ -30,7 +30,10 @@ using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext;
 using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Map;
 using AIOTweaks.Core.Config;
+using AIOTweaks.Hooks;
 
 namespace AIOTweaks.Core;
 
@@ -771,6 +774,142 @@ public static partial class GameHelper
         catch (Exception ex)
         {
             ModLogger.Error($"OpenShopMenu failed with exception: {ex.Message}", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Transitions into a Rest Site room during an active run.
+    /// </summary>
+    public static bool OpenRestSite()
+    {
+        try
+        {
+            if (RunManager.Instance != null && RunManager.Instance.IsInProgress)
+            {
+                TaskHelper.RunSafely(RunManager.Instance.EnterRoomDebug(RoomType.RestSite, MapPointType.RestSite, null, true));
+                ModLogger.Info("OpenRestSite: Transitioning to Rest Site room.");
+                return true;
+            }
+            ModLogger.Warn("OpenRestSite: No active run in progress.");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"OpenRestSite failed: {ex.Message}", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Transitions into a Treasure room during an active run.
+    /// </summary>
+    public static bool OpenTreasureRoom()
+    {
+        try
+        {
+            if (RunManager.Instance != null && RunManager.Instance.IsInProgress)
+            {
+                TaskHelper.RunSafely(RunManager.Instance.EnterRoomDebug(RoomType.Treasure, MapPointType.Treasure, null, true));
+                ModLogger.Info("OpenTreasureRoom: Transitioning to Treasure room.");
+                return true;
+            }
+            ModLogger.Warn("OpenTreasureRoom: No active run in progress.");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"OpenTreasureRoom failed: {ex.Message}", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Starts a specific combat encounter during an active run.
+    /// </summary>
+    public static bool StartEncounter(string encounterId)
+    {
+        if (string.IsNullOrWhiteSpace(encounterId))
+        {
+            ModLogger.Warn("StartEncounter: encounterId cannot be empty.");
+            return false;
+        }
+
+        try
+        {
+            if (RunManager.Instance == null || !RunManager.Instance.IsInProgress)
+            {
+                ModLogger.Warn("StartEncounter: No active run in progress.");
+                return false;
+            }
+
+            var canonical = FindCanonicalEncounterModel(encounterId);
+            if (canonical != null)
+            {
+                var mutable = canonical.ToMutable();
+                mutable.DebugRandomizeRng();
+                TaskHelper.RunSafely(RunManager.Instance.EnterRoomDebug(mutable.RoomType, MapPointType.Unassigned, mutable, true));
+                ModLogger.Info($"StartEncounter: Started encounter '{canonical.Id.Entry}' (RoomType={mutable.RoomType}).");
+                return true;
+            }
+
+            ExecuteConsoleCommand($"fight {encounterId}");
+            ModLogger.Info($"StartEncounter: Dispatched 'fight {encounterId}' via DevConsole fallback.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"StartEncounter failed for '{encounterId}': {ex.Message}", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Replaces the current act's boss encounter with the specified boss EncounterModel.
+    /// </summary>
+    public static bool SetActBoss(string encounterId)
+    {
+        if (string.IsNullOrWhiteSpace(encounterId))
+        {
+            ModLogger.Warn("SetActBoss: encounterId cannot be empty.");
+            return false;
+        }
+
+        try
+        {
+            var canonical = FindCanonicalEncounterModel(encounterId);
+            if (canonical == null)
+            {
+                ModLogger.Warn($"SetActBoss: Encounter '{encounterId}' not found.");
+                return false;
+            }
+
+            if (canonical.RoomType != RoomType.Boss)
+            {
+                ModLogger.Warn($"SetActBoss: Encounter '{canonical.Id.Entry}' has RoomType '{canonical.RoomType}', expected Boss.");
+                return false;
+            }
+
+            var runState = MapGenerationHooks.GetRunState(RunManager.Instance) ?? GetActivePlayer()?.RunState as RunState;
+            if (runState?.Act == null)
+            {
+                ModLogger.Warn("SetActBoss: No active RunState or Act found.");
+                return false;
+            }
+
+            runState.Act.SetBossEncounter(canonical.ToMutable());
+            try
+            {
+                NRun.Instance?.GlobalUi?.TopBar?.BossIcon?.RefreshBossIcon();
+            }
+            catch { }
+
+            ModLogger.Info($"SetActBoss: Act boss set to '{canonical.Id.Entry}'.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"SetActBoss failed for '{encounterId}': {ex.Message}", ex);
             return false;
         }
     }

@@ -54,12 +54,15 @@
 
 ### In-Game GUI Overlay (`F3`)
 - **Draggable & Resizable Window**: Freely movable panel with coordinate persistence across game restarts and quick layout reset.
-- **Interactive Hotkey Rebinding**: Click to reassign any hotkey directly inside the UI.
-- **Run-Lock Protection**: Pre-run options (map room count, starting gold/HP, node weights) lock automatically during active runs to prevent map corruption.
+- **Interactive Hotkey Rebinding**: Click to reassign any global or quick-action hotkey directly inside the UI.
+- **Startup Console Option**: Toggle whether the Debug Console opens automatically on startup (`showDebugConsoleOnStart`).
+- **Tweak Presets**: Save, load, and delete named Pre-Run Tweak & Combat Sandbox presets (`presets.json`).
+- **Game Speed Control**: Live `0.5x`–`4.0x` engine time-scale slider (`gameSpeedMultiplier`) plus a dedicated quick-toggle hotkey (`quickGameSpeedKey`).
+- **Run-Lock Protection**: Pre-run map generation options (map room count, node distribution weights) lock automatically during active runs to prevent map corruption.
 
 ### Pre-Run Tweaks & Modifiers
-- **Run Modifiers**: Adjust gold rewards, shop discounts, draft pool sizes, starting gold/max HP, and force Neow encounters.
-- **Combat Multipliers**: Independent sliders for player damage, player defend/block, enemy health, enemy damage, and enemy defend/block.
+- **Run Modifiers**: Configure custom seeds (`customSeed`), bypass tutorial and compendium discovery locks (`bypassTutorialAndDiscoveryLocks`), adjust gold rewards, force gold drop amounts, adjust shop discounts, enable unlimited shop card removal (`unlimitedShopCardRemoval`) and auto-refilling shops (`autoRefillShop`), customize card draft pool size (`cardRewardCount`), pick multiple card rewards (`cardRewardPickCount` 1–5), guarantee potion drops (`guaranteedPotionDrops`), scale card upgrade odds (`cardUpgradeChanceMultiplier`), scale rest site healing (`restSiteHealMultiplier`), set starting gold/max HP, and force Neow encounters.
+- **Combat & Scaling Multipliers**: Independent controls for player damage/defend, enemy health/damage/defend, orb value multiplier (`orbValueMultiplier`), bonus orb passive triggers (`bonusOrbPassiveTriggers`), summon amount multiplier (`summonAmountMultiplier`), bonus card play count (`bonusCardPlayCount`), and bonus X-cost value (`bonusXValue`).
 - **Max Energy & Potion Slots**: Configure baseline energy and scale maximum potion slots from 1 to 10 with automatic top-bar layout anti-overlap shifting.
 - **Allow Multiple Relics**: Option to keep collected relics in loot pools for multi-relic stacking builds.
 - **Endless Mode**: Compounding loop scaling for enemies over infinite run loops with an in-game option to continue into loops at the Architect victory sequence.
@@ -67,22 +70,24 @@
 
 ### Card & Deck Director
 - **Live Pile Views**: Inspect Master Deck, Hand, Draw Pile, Discard Pile, and Exhaust Pile with live counters and search filters.
-- **Runtime Modification**: Add, remove, upgrade, downgrade, or force-exhaust cards instantly.
+- **Runtime & Per-Card Actions**: Add, remove, upgrade, downgrade, force-exhaust, set combat cost to `0`, duplicate to hand/deck, or randomly transform cards.
+- **Bulk Deck Operations**: Upgrade all upgradable cards (`upgradeall`) or purge all Curses and Statuses (`removecurses`) in one click or command.
 - **Keyword & Attribute Editor**: Toggle card keywords (Ethereal, Exhaust, Innate, Retain, Unplayable, etc.) at runtime.
 - **Enchantments**: Apply or clear card enchantments with custom scalar amounts.
 
-### Relics, Potions & Events
+### Relics, Potions, Events & Room Spawner
 - **Relic Compendium**: Search, equip, stack, and remove any relic in the game.
-- **Potion Manager**: Compendium browser to grant potions, plus active slot controls to drink or discard.
-- **Event Forcing**: Force events anywhere, anytime.
-- **Merchant Anywhere**: Open a randomized shop interface mid-run via hotkey (`quickOpenShopKey`), menu button, or console command (`shop`).
+- **Potion Manager**: Compendium browser to grant potions, plus active slot controls to drink, discard, or clear slots.
+- **Event Director**: Queue the next unknown-room event (`event`) or immediately transition into any event (`eventnow`).
+- **Rooms, Encounters & Boss Spawner**: Open a randomized Merchant Shop (`shop`), Rest Site (`restsite`), or Treasure Room (`treasure`) anywhere mid-run, launch any combat/elite/boss encounter (`fight`), or override the active Act Boss (`setboss`).
 
 ### Combat Sandbox & Status Effects
-- **Instant Toggles**: God mode, infinite energy, one-hit kill, and clear all enemies.
-- **Status Effects Manager**: Browse and apply buffs/debuffs (Strength, Dexterity, Vulnerable, Weak, Poison, Artifact, etc.) to player or active monsters with arbitrary stack counts.
+- **Instant Toggles**: God mode, infinite energy, one-hit kill, infinite potions, no card exhaust, infinite stars, keep block between turns, no ethereal exhaust, no card afflictions, bonus draw / draw override, end turn, and kill all enemies.
+- **Immediate Combat & Enemy Actions**: Grant energy/stars/draw/block, add orb slots, channel or evoke orbs, summon Osty, and modify individual or all active enemies (set HP, damage, heal, add block).
+- **Status Effects Manager**: Browse and apply, modify, remove, or clear buffs/debuffs (Strength, Dexterity, Vulnerable, Weak, Poison, Artifact, etc.) on the player or active monsters.
 
 ### Debug Console (`F1`)
-- Overlay command-line terminal with command history, quick-action toggle buttons, and real-time color-coded event logging.
+- Overlay command-line terminal with command history, `Tab` autocomplete for commands and IDs, log severity/search filtering, clipboard `Copy Log`, and real-time color-coded event logging.
 
 ---
 
@@ -95,6 +100,11 @@
 | Quick Toggle God Mode (Invulnerability) | `quickGodModeKey` | *Unassigned* | Instant combat god mode toggle |
 | Quick Kill All Active Enemies | `quickKillEnemiesKey` | *Unassigned* | Defeats all active enemies with death animations |
 | Quick Open Shop Anywhere | `quickOpenShopKey` | *Unassigned* | Opens randomized shop overlay mid-run |
+| Quick Toggle Infinite Energy | `quickInfiniteEnergyKey` | *Unassigned* | Instant infinite combat energy toggle |
+| Quick Toggle One-Hit Kill | `quickOneHitKillKey` | *Unassigned* | Instant fatal player attacks toggle |
+| Quick Toggle Free Map Navigation | `quickFreeMapNavKey` | *Unassigned* | Toggles Free Roam map pathing and refreshes map visuals |
+| Quick End Turn | `quickEndTurnKey` | *Unassigned* | Immediately concludes the player's current combat turn |
+| Quick Toggle Game Speed | `quickGameSpeedKey` | *Unassigned* | Toggles engine speed between `1.0x` and configured/`2.0x` speed |
 
 > [!TIP]
 > Hotkeys can be interactively assigned in the **Mod Settings Dialog** (`Tweaks & Multipliers` tab), configured in `config.json`, or via BaseLib mod config menu. Default hotkeys (`F1` and `F3`) are automatically restored if left blank.
@@ -113,31 +123,66 @@ Open the console with your configured keybind (`F1`) and execute any of the foll
 | `onehitkill` / `ohk` | `ohk` | Toggles One-Hit Kill (all player attacks deal fatal damage). |
 | `killall` | `killall` | Instantly defeats all active enemies in combat. |
 | `endturn` | `endturn` | Instantly forces the player's turn to conclude. |
+| `infpotions` | `infpotions` | Toggles Infinite Potions (potions are not consumed on use). |
+| `noexhaust` | `noexhaust` | Toggles No Card Exhaust (prevents played exhaust cards from exhausting). |
+| `infstars` | `infstars` | Toggles Infinite Stars (cards cost 0 Stars in combat). |
+| `keepblock` | `keepblock` | Toggles Keep Block Between Turns. |
+| `noethereal` | `noethereal` | Toggles No Ethereal Exhaust (Ethereal cards stay in hand/discard). |
+| `noafflict` | `noafflict` | Toggles No Card Afflictions (blocks enemy card afflictions). |
+| `block` | `block 20`, `block 15 all` | Adds Block to player (default), enemy index (`0..n`), or `all` enemies. |
 | `gold` | `gold 500` | Adds the specified amount of gold to player inventory. |
 | `setgold` | `setgold 999` | Sets player gold to an exact value. |
+| `forcegold` | `forcegold 250`, `forcegold clear` | Forces or clears fixed gold drop amounts from rewards. |
 | `heal` | `heal 50` | Restores the specified amount of HP. |
 | `damage` / `dmg` | `damage 20` | Deals direct damage to the player. |
 | `setmaxhp` | `setmaxhp 120` | Modifies the player's maximum HP. |
-| `relic` | `relic BurningBlood` | Adds a relic to the player by ID or class name. |
-| `rmrelic` | `rmrelic BurningBlood` | Removes an active relic from the player. |
-| `card` | `card Strike_R true` | Adds a card to the master deck (optional `true`/`false` for upgraded). |
-| `handcard` | `handcard Defend_R` | Spawns a card directly into current combat hand. |
-| `rmcard` | `rmcard Strike_R` | Removes a card instance from master deck. |
-| `upcard` | `upcard Strike_R` | Toggles upgrade status of a card in master deck. |
-| `exhaust` | `exhaust Strike_R` | Exhausts a card from current hand/deck to exhaust pile. |
-| `enchant` | `enchant Strike_R Swift 2` | Applies an enchantment with specified amount/multiplier. |
-| `disenchant` | `disenchant Strike_R` | Clears all enchantments from specified card. |
-| `attr` / `keyword` | `attr Strike_R Ethereal add` | Adds, removes, or toggles card keyword attributes. |
-| `event` | `event BigFish` | Forces the next rolled unknown room to be a specific event ID. |
-| `clearevent` | `clearevent` | Clears active forced event overrides. |
-| `shop` / `openshop` | `shop` | Opens a randomized merchant shop overlay anywhere. |
-| `draw` | `draw 3` | Immediately draws specified number of cards in combat. |
 | `energy` | `energy 2` | Adds specified energy points in combat. |
 | `maxenergy` | `maxenergy 5` | Sets or displays the baseline Max Energy count. |
+| `stars` | `stars 3` | Adds (or subtracts) Stars in combat. |
+| `draw` | `draw 3` | Immediately draws specified number of cards in combat. |
+| `bonusdraw` | `bonusdraw 2` | Sets or displays persistent bonus cards drawn per turn (`0-10`). |
+| `setdraw` | `setdraw 7`, `setdraw clear` | Sets or clears an exact per-turn card draw count override. |
+| `orbslot` | `orbslot 2` | Adds (or removes) Orb slots in combat. |
+| `orb` | `orb Lightning` | Channels an orb by ID or name in combat. |
+| `evoke` | `evoke` | Evokes the next channeled orb in combat. |
+| `summon` | `summon 10` | Summons Osty with the specified HP amount in combat. |
+| `relic` | `relic BurningBlood` | Adds a relic to the player by ID or class name. |
+| `rmrelic` | `rmrelic BurningBlood` | Removes an active relic from the player. |
+| `potion` | `potion FirePotion` | Grants a potion to the player (optional slot index). |
+| `rmpotion` | `rmpotion FirePotion`, `rmpotion 0` | Removes an active potion by ID/name or slot index. |
+| `clearpotions` | `clearpotions` | Discards all potions in the player's inventory. |
+| `potionslots` | `potionslots 6` | Sets or displays maximum potion slots (`1-10`). |
+| `status` / `power` | `status Strength 5`, `status Vulnerable 3 all` | Applies a status/power to player (default), enemy index (`0..n`), or `all` enemies. |
+| `rmstatus` | `rmstatus Weak`, `rmstatus Strength 0` | Removes a specific status/power from player, enemy index, or `all` enemies. |
+| `clearstatus` | `clearstatus`, `clearstatus all` | Clears all active statuses from player (default), enemy index, or `all` enemies. |
+| `card` | `card Strike_R true` | Adds a card to the master deck (optional `true`/`false` for upgraded). |
+| `handcard` | `handcard Defend_R` | Spawns a card directly into current combat hand. |
+| `rmcard` / `removecard` | `rmcard Strike_R` | Removes a card instance from master deck. |
+| `upcard` / `upgradecard` | `upcard Strike_R` | Toggles upgrade status of a card in master deck. |
+| `upgradeall` | `upgradeall` | Upgrades all upgradable cards in the master deck. |
+| `removecurses` | `removecurses` | Removes all Curse and Status cards from deck and active combat piles. |
+| `exhaustcard` / `exhaust` | `exhaust Strike_R` | Exhausts a card from current hand/deck to exhaust pile. |
+| `enchantcard` / `enchant` | `enchant Strike_R Swift 2` | Applies an enchantment with specified amount/multiplier. |
+| `clearenchant` / `disenchant` | `disenchant Strike_R` | Clears all enchantments from specified card. |
+| `attr` / `keyword` | `attr Strike_R Ethereal add` | Adds, removes, or toggles card keyword attributes (`add`, `remove`, `toggle`). |
+| `event` | `event BigFish` | Forces the next rolled unknown room to be a specific event ID. |
+| `eventnow` | `eventnow BigFish` | Immediately transitions into the specified event room. |
+| `clearevent` | `clearevent` | Clears active forced event overrides. |
+| `shop` / `openshop` / `merchant` | `shop` | Opens a randomized merchant shop overlay anywhere. |
+| `restsite` | `restsite` | Immediately opens a Rest Site room. |
+| `treasure` | `treasure` | Immediately opens a Treasure room. |
+| `fight` | `fight JawWorm` | Immediately starts a combat/elite/boss encounter by ID or name. |
+| `setboss` | `setboss Hexaghost` | Overrides the current Act's Boss encounter. |
 | `endless` | `endless on` | Configures Endless Mode (`on`, `off`, `loop <count>`, `status`). |
 | `freeroam` / `freemap` | `freeroam on` | Toggles Free Map Navigation (freely click any room or return to normal pathing). |
+| `seed` | `seed ABC123`, `seed roll`, `seed clear` | Configures, rolls, clears, or inspects the pre-run/active run seed. |
+| `proceed` / `nextact` | `nextact` | Advances to the next Act. |
 | `playerdmg` / `dmgmult` | `playerdmg 2.5` | Sets or displays the player damage multiplier. |
 | `playerdef` / `defmult` | `playerdef 2.0` | Sets or displays the player defend/block multiplier. |
+| `enemyhp` | `enemyhp 0.5` | Sets or displays the enemy health multiplier (`>= 0.01`). |
+| `enemydmg` | `enemydmg 2.0` | Sets or displays the enemy damage multiplier. |
+| `enemydef` | `enemydef 1.5` | Sets or displays the enemy defend/block multiplier. |
+| `speed` | `speed 2.0` | Sets or displays the game speed multiplier (`0.5-4.0`). |
 | `verbose` / `debuglog` | `verbose` | Checks whether verbose diagnostic logging is active (enabled in `Debug` builds, compiled out in `Release` builds). |
 | `lag` | `lag on`, `lag off`, `lag` | Toggles or checks the Lag-1 log deduplication engine. Collapses repeating spam into `↳ [Lag Group] (xN)`. |
 | `clear` | `clear` | Clears text from the console log window (flushing active lag buffer first). |
@@ -165,7 +210,8 @@ AiOTweaks_StS2/
     ├── AIOTweaks.csproj         # C# project targeting net9.0 + Godot Mono
     ├── Core/
     │   ├── ModEntry.cs          # Mod lifecycle entry point & scene injector
-    │   ├── GameHelper.cs        # Reflection, card/relic query & engine utilities
+    │   ├── GameHelper.cs        # Reflection, room/encounter helpers & engine utilities
+    │   ├── GameHelper.Catalog.cs# ModelDb catalog lookups (cards, relics, potions, orbs, encounters)
     │   ├── ModMath.cs           # Pure C# map, economy & Endless scaling math
     │   ├── TextFormatting.cs    # Compiled-regex BBCode & dynamic variable formatters
     │   ├── Logging/
@@ -198,7 +244,12 @@ AiOTweaks_StS2/
     │   └── StatusDirector.cs    # Real-time player and enemy power/status effects
     └── UI/                      # Godot scene overlays and controls
         ├── Menu/
-        │   └── ModSettingsDialog.cs   # Draggable/resizable Tabbed Mod Settings Dialog
+        │   ├── ModSettingsDialog.cs           # Draggable/resizable Tabbed Mod Settings Dialog & presets
+        │   ├── ModSettingsDialog.CardsTab.cs  # Deck, hand, pile & card editor tab
+        │   ├── ModSettingsDialog.CombatTab.cs # Combat sandbox, orbs, enemy & status tab
+        │   ├── ModSettingsDialog.PlayerTab.cs # Player sandbox, rooms, events & encounters tab
+        │   ├── ModSettingsDialog.PotionsTab.cs# Potion compendium & slot manager tab
+        │   └── ModSettingsDialog.RelicsTab.cs # Relic compendium & equip manager tab
         └── Overlay/
             └── DebugConsole.cs  # In-run CanvasLayer Debug Console
 ```
@@ -320,7 +371,7 @@ If you only need to clean up accumulated logs without recompiling:
 
 ## Configuration
 
-Settings persist directly inside the mod root directory (`mods/AIOTweaks/config.json`) so your preferences and window layouts persist across sessions:
+Settings persist directly inside the mod root directory (`mods/AIOTweaks/config.json`) so your preferences and window layouts persist across sessions (and saved tweak presets persist in `mods/AIOTweaks/presets.json`):
 
 ```json
 {
@@ -330,9 +381,16 @@ Settings persist directly inside the mod root directory (`mods/AIOTweaks/config.
     "guiOverlayHotkey": "F3",
     "quickGodModeKey": "",
     "quickKillEnemiesKey": "",
-    "quickOpenShopKey": ""
+    "quickOpenShopKey": "",
+    "quickInfiniteEnergyKey": "",
+    "quickOneHitKillKey": "",
+    "quickFreeMapNavKey": "",
+    "quickEndTurnKey": "",
+    "quickGameSpeedKey": ""
   },
   "preRunTweaks": {
+    "customSeed": "",
+    "bypassTutorialAndDiscoveryLocks": true,
     "goldRewardMultiplier": 1.0,
     "shopDiscountMultiplier": 1.0,
     "cardRewardCount": 3,
@@ -349,6 +407,18 @@ Settings persist directly inside the mod root directory (`mods/AIOTweaks/config.
     "allowMultipleRelics": false,
     "potionSlots": 3,
     "freeMapNavigation": false,
+    "orbValueMultiplier": 1.0,
+    "bonusOrbPassiveTriggers": 0,
+    "summonAmountMultiplier": 1.0,
+    "bonusCardPlayCount": 0,
+    "bonusXValue": 0,
+    "restSiteHealMultiplier": 1.0,
+    "cardUpgradeChanceMultiplier": 1.0,
+    "guaranteedPotionDrops": false,
+    "cardRewardPickCount": 1,
+    "unlimitedShopCardRemoval": false,
+    "autoRefillShop": false,
+    "gameSpeedMultiplier": 1.0,
     "endlessMode": {
       "enabled": false,
       "enemyScalingMultiplier": 2.0
@@ -368,7 +438,11 @@ Settings persist directly inside the mod root directory (`mods/AIOTweaks/config.
     "oneHitKill": false,
     "bonusDrawPerTurn": 0,
     "infinitePotions": false,
-    "noCardExhaust": false
+    "noCardExhaust": false,
+    "infiniteStars": false,
+    "keepBlockBetweenTurns": false,
+    "noEtherealExhaust": false,
+    "noCardAfflictions": false
   },
   "ui": {
     "showDebugConsoleOnStart": false,

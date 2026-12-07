@@ -190,5 +190,25 @@ public static class InventoryDirector
     {
         return GameHelper.OpenShopMenu();
     }
+
+    public static bool OpenRestSite()
+    {
+        return GameHelper.OpenRestSite();
+    }
+
+    public static bool OpenTreasureRoom()
+    {
+        return GameHelper.OpenTreasureRoom();
+    }
+
+    public static bool StartEncounter(string encounterId)
+    {
+        return GameHelper.StartEncounter(encounterId);
+    }
+
+    public static bool SetActBoss(string encounterId)
+    {
+        return GameHelper.SetActBoss(encounterId);
+    }
 }
 

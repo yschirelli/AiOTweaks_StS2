@@ -22,7 +22,7 @@ public partial class ModEntry : Node
 {
     public const string ModId = "AIOTweaks";
     public const string ModName = "AIOTweaks";
-    public const string ModVersion = "1.3.0";
+    public const string ModVersion = "1.4.0";
 
 #if DEBUG
     public const string BuildConfiguration = "DEBUG";
@@ -141,8 +141,14 @@ public partial class ModEntry : Node
 
             if (!ConfigManager.Current.General.Enabled)
             {
+                RuntimeStateManager.ResetEngineTimeScale();
                 ModLogger.Warn($"{ModName} is disabled in configuration.");
                 return;
+            }
+
+            if (Math.Abs(ConfigManager.Current.PreRunTweaks.GameSpeedMultiplier - 1.0f) > 0.001f)
+            {
+                RuntimeStateManager.SetGameSpeed(ConfigManager.Current.PreRunTweaks.GameSpeedMultiplier);
             }
 
             InitializeHarmony();
@@ -311,6 +317,7 @@ public partial class ModEntry : Node
             _modSettingsDialog?.QueueFree();
 
             ModLogger.Verbose("ModEntry", "Resetting runtime session state...");
+            RuntimeStateManager.ResetEngineTimeScale();
             RuntimeStateManager.ResetSessionState();
             ModLogger.Info($"{ModName} unloaded cleanly.");
         }

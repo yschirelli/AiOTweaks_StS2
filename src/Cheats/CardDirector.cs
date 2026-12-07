@@ -3,9 +3,11 @@ using System.Linq;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Runs;
 using AIOTweaks.Core;
 using AIOTweaks.Core.Logging;
 using AIOTweaks.Core.State;
@@ -963,5 +965,309 @@ public static class CardDirector
 
         ModLogger.Warn($"Card '{cardId}' not found to toggle keyword '{keyword}'.");
         return false;
+    }
+
+    /// <summary>
+    /// Upgrades all non-upgraded upgradable cards in the player's master deck and syncs linked combat instances.
+    /// </summary>
+    public static int UpgradeAllCardsInDeck()
+    {
+        try
+        {
+            var player = GameHelper.GetActivePlayer();
+            if (player?.Deck?.Cards == null)
+            {
+                ModLogger.Warn("UpgradeAllCardsInDeck: No active player deck found.");
+                return 0;
+            }
+
+            int upgraded = 0;
+            foreach (var card in player.Deck.Cards.ToList())
+            {
+                if (card != null && !card.IsUpgraded && card.CurrentUpgradeLevel < card.MaxUpgradeLevel)
+                {
+                    try
+                    {
+                        card.UpgradeInternal();
+                        SyncLinkedCards(card, linked =>
+                        {
+                            if (!linked.IsUpgraded && linked.CurrentUpgradeLevel < linked.MaxUpgradeLevel)
+                            {
+                                linked.UpgradeInternal();
+                            }
+                        });
+                        upgraded++;
+                    }
+                    catch (Exception ex)
+                    {
+                        ModLogger.Debug($"Skipped upgrading '{card.GetType().Name}': {ex.Message}");
+                    }
+                }
+            }
+
+            if (upgraded > 0)
+            {
+                player.Deck.InvokeContentsChanged();
+                GameHelper.RefreshAllVisibleCards();
+                OnDeckChanged?.Invoke();
+            }
+
+            ModLogger.Info($"Upgraded {upgraded} cards in Master Deck.");
+            return upgraded;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error("Failed to upgrade all cards in deck", ex);
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Removes all Curse and Status cards from the player's master deck and active combat piles.
+    /// </summary>
+    public static int RemoveAllCursesAndStatuses()
+    {
+        try
+        {
+            var player = GameHelper.GetActivePlayer();
+            if (player == null)
+            {
+                ModLogger.Warn("RemoveAllCursesAndStatuses: No active player found.");
+                return 0;
+            }
+
+            int removed = 0;
+            if (player.Deck?.Cards != null)
+            {
+                var deckMatches = player.Deck.Cards
+                    .Where(c => c != null && (c.Type == CardType.Curse || c.Type == CardType.Status))
+                    .ToList();
+                foreach (var card in deckMatches)
+                {
+                    if (RemoveCard(card))
+                    {
+                        removed++;
+                    }
+                }
+            }
+
+            if (player.PlayerCombatState != null)
+            {
+                var combatMatches = player.PlayerCombatState.AllPiles
+                    .Where(p => p?.Cards != null)
+                    .SelectMany(p => p.Cards)
+                    .Where(c => c != null && (c.Type == CardType.Curse || c.Type == CardType.Status))
+                    .Distinct()
+                    .ToList();
+                foreach (var card in combatMatches)
+                {
+                    if (RemoveCard(card))
+                    {
+                        removed++;
+                    }
+                }
+            }
+
+            ModLogger.Info($"Removed {removed} Curse/Status cards.");
+            return removed;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error("Failed to remove curses and statuses", ex);
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Sets a card's energy cost for the remainder of the current combat.
+    /// </summary>
+    public static bool SetCardCombatCost(CardModel card, int cost)
+    {
+        if (card == null) return false;
+        try
+        {
+            int safeCost = Math.Max(0, cost);
+            card.EnergyCost?.SetThisCombat(safeCost, false);
+            card.Pile?.InvokeContentsChanged();
+            SyncLinkedCards(card, linked => linked.EnergyCost?.SetThisCombat(safeCost, false));
+            GameHelper.RefreshAllVisibleCards();
+            OnDeckChanged?.Invoke();
+            ModLogger.Info($"Set combat energy cost of '{card.GetType().Name}' to {safeCost}.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to set combat cost for '{card.GetType().Name}'", ex);
+            return false;
+        }
+    }
+
+    private static CardModel? CreateDuplicateCardInstance(CardModel source, Player player, bool combatScoped)
+    {
+        CardModel? clone = null;
+        if (combatScoped && source.Pile != null && source.Pile.Type.IsCombatPile())
+        {
+            try
+            {
+                clone = source.CreateClone();
+                var combatState = GameHelper.GetCombatState();
+                if (clone != null && combatState != null && !combatState.ContainsCard(clone))
+                {
+                    combatState.AddCard(clone, player);
+                }
+                return clone;
+            }
+            catch { }
+        }
+
+        if (!combatScoped && player.RunState is RunState rs && (source.Pile == null || !source.Pile.Type.IsCombatPile()))
+        {
+            try
+            {
+                clone = rs.CloneCard(source);
+                if (clone != null) return clone;
+            }
+            catch { }
+        }
+
+        var canonical = source.CanonicalInstance ?? source;
+        clone = combatScoped
+            ? GameHelper.CreateCombatCardForPlayer(canonical, player)
+            : GameHelper.CreateCardForPlayer(canonical, player);
+
+        if (clone != null)
+        {
+            if (source.IsUpgraded && !clone.IsUpgraded)
+            {
+                try { clone.UpgradeInternal(); } catch { }
+            }
+            if (source.Enchantment != null)
+            {
+                try { ApplyEnchantmentToSingleCard(clone, source.Enchantment, source.Enchantment.Amount); } catch { }
+            }
+        }
+        return clone;
+    }
+
+    /// <summary>
+    /// Duplicates a card either into the active combat hand or into the master deck.
+    /// </summary>
+    public static bool DuplicateCard(CardModel card, bool toHand)
+    {
+        if (card == null) return false;
+        try
+        {
+            var player = GameHelper.GetActivePlayer();
+            if (player == null)
+            {
+                ModLogger.Warn("DuplicateCard: No active player found.");
+                return false;
+            }
+
+            if (toHand)
+            {
+                if (player.PlayerCombatState?.Hand == null)
+                {
+                    ModLogger.Warn("DuplicateCard(toHand=true): Player is not in combat.");
+                    return false;
+                }
+
+                var handCopy = CreateDuplicateCardInstance(card, player, combatScoped: true);
+                if (handCopy == null) return false;
+
+                try
+                {
+                    TaskHelper.RunSafely(CardPileCmd.Add(handCopy, PileType.Hand, CardPilePosition.Top, null, false));
+                }
+                catch
+                {
+                    player.PlayerCombatState.Hand.AddInternal(handCopy, -1, false);
+                    player.PlayerCombatState.Hand.InvokeContentsChanged();
+                    player.PlayerCombatState.Hand.InvokeCardAddFinished();
+                }
+
+                ModLogger.Info($"Duplicated card '{card.GetType().Name}' into combat hand.");
+                OnDeckChanged?.Invoke();
+                return true;
+            }
+
+            if (player.Deck == null) return false;
+            var deckCopy = CreateDuplicateCardInstance(card, player, combatScoped: false);
+            if (deckCopy == null) return false;
+
+            player.Deck.AddInternal(deckCopy, -1, false);
+            player.Deck.InvokeContentsChanged();
+            player.Deck.InvokeCardAddFinished();
+
+            if (player.PlayerCombatState?.DrawPile != null)
+            {
+                var drawCopy = CreateDuplicateCardInstance(card, player, combatScoped: true);
+                if (drawCopy != null)
+                {
+                    drawCopy.DeckVersion = deckCopy;
+                    try
+                    {
+                        TaskHelper.RunSafely(CardPileCmd.Add(drawCopy, PileType.Draw, CardPilePosition.Top, null, true));
+                    }
+                    catch
+                    {
+                        player.PlayerCombatState.DrawPile.AddInternal(drawCopy, -1, false);
+                        player.PlayerCombatState.DrawPile.InvokeContentsChanged();
+                    }
+                }
+            }
+
+            ModLogger.Info($"Duplicated card '{card.GetType().Name}' into Master Deck.");
+            OnDeckChanged?.Invoke();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to duplicate card '{card.GetType().Name}'", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Transforms a card into a random card using CardCmd.TransformToRandom.
+    /// </summary>
+    public static bool TransformCardRandom(CardModel card)
+    {
+        if (card == null) return false;
+        if (!card.IsTransformable || card.Pile == null)
+        {
+            ModLogger.Warn($"TransformCardRandom: Card '{card.GetType().Name}' is not transformable or has no host pile.");
+            return false;
+        }
+        try
+        {
+            var player = GameHelper.GetActivePlayer();
+            var rng = player?.PlayerRng?.Transformations
+                ?? (player?.RunState as RunState)?.Rng?.UpFront
+                ?? GameHelper.CreateRng((ulong)Environment.TickCount64, "AIOTweaksTransform");
+
+            TaskHelper.RunSafely(TransformCardRandomAsync(card, rng));
+            ModLogger.Info($"Transforming card '{card.GetType().Name}' randomly.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to transform card '{card.GetType().Name}'", ex);
+            return false;
+        }
+    }
+
+    private static async System.Threading.Tasks.Task TransformCardRandomAsync(CardModel card, MegaCrit.Sts2.Core.Random.Rng rng)
+    {
+        try
+        {
+            await CardCmd.TransformToRandom(card, rng, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.HorizontalLayout);
+            GameHelper.RefreshAllVisibleCards();
+            OnDeckChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Async TransformToRandom failed for '{card.GetType().Name}'", ex);
+        }
     }
 }

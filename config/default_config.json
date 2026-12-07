@@ -5,9 +5,16 @@
     "guiOverlayHotkey": "F3",
     "quickGodModeKey": "",
     "quickKillEnemiesKey": "",
-    "quickOpenShopKey": ""
+    "quickOpenShopKey": "",
+    "quickInfiniteEnergyKey": "",
+    "quickOneHitKillKey": "",
+    "quickFreeMapNavKey": "",
+    "quickEndTurnKey": "",
+    "quickGameSpeedKey": ""
   },
   "preRunTweaks": {
+    "customSeed": "",
+    "bypassTutorialAndDiscoveryLocks": true,
     "goldRewardMultiplier": 1.0,
     "shopDiscountMultiplier": 1.0,
     "cardRewardCount": 3,
@@ -24,6 +31,18 @@
     "allowMultipleRelics": false,
     "potionSlots": 3,
     "freeMapNavigation": false,
+    "orbValueMultiplier": 1.0,
+    "bonusOrbPassiveTriggers": 0,
+    "summonAmountMultiplier": 1.0,
+    "bonusCardPlayCount": 0,
+    "bonusXValue": 0,
+    "restSiteHealMultiplier": 1.0,
+    "cardUpgradeChanceMultiplier": 1.0,
+    "guaranteedPotionDrops": false,
+    "cardRewardPickCount": 1,
+    "unlimitedShopCardRemoval": false,
+    "autoRefillShop": false,
+    "gameSpeedMultiplier": 1.0,
     "endlessMode": {
       "enabled": false,
       "enemyScalingMultiplier": 2.0
@@ -43,7 +62,11 @@
     "oneHitKill": false,
     "bonusDrawPerTurn": 0,
     "infinitePotions": false,
-    "noCardExhaust": false
+    "noCardExhaust": false,
+    "infiniteStars": false,
+    "keepBlockBetweenTurns": false,
+    "noEtherealExhaust": false,
+    "noCardAfflictions": false
   },
   "ui": {
     "showDebugConsoleOnStart": false,
@@ -53,4 +76,3 @@
     "menuHeight": null
   }
 }
-

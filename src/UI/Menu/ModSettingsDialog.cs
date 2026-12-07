@@ -87,12 +87,26 @@ public partial class ModSettingsDialog : CanvasLayer
     private Button? _quickGodModeBtn;
     private Button? _quickKillEnemiesBtn;
     private Button? _quickOpenShopBtn;
+    private Button? _quickInfEnergyBtn;
+    private Button? _quickOneHitKillBtn;
+    private Button? _quickFreeMapNavBtn;
+    private Button? _quickEndTurnBtn;
+    private Button? _quickGameSpeedBtn;
+    private CheckBox? _showConsoleOnStartCheck;
 
     private string _consoleHotkeyVal = GeneralConfig.DefaultConsoleHotkey;
     private string _guiHotkeyVal = GeneralConfig.DefaultGuiOverlayHotkey;
     private string _quickGodModeVal = "";
     private string _quickKillEnemiesVal = "";
     private string _quickOpenShopVal = "";
+    private string _quickInfEnergyVal = "";
+    private string _quickOneHitKillVal = "";
+    private string _quickFreeMapNavVal = "";
+    private string _quickEndTurnVal = "";
+    private string _quickGameSpeedVal = "";
+
+    private OptionButton? _presetOptionButton;
+    private LineEdit? _presetNameInput;
 
     private Button? _activeAssignButton;
     private Action<string>? _activeAssignCallback;
@@ -112,6 +126,8 @@ public partial class ModSettingsDialog : CanvasLayer
     private SpinBox? _bonusHpSpin;
     private SpinBox? _mapRoomCountSpin;
     private Label? _mapRoomWarningLabel;
+    private Button? _preRunResetBtn;
+    private Button? _weightsResetBtn;
     private CheckBox? _forceNeowCheck;
     private bool _isLoadingSettings = false;
     private Label? _tweaksRunLockNoticeLabel;
@@ -120,6 +136,19 @@ public partial class ModSettingsDialog : CanvasLayer
     private HSlider? _playerDmgSlider;
     private HSlider? _playerDefSlider;
     private SpinBox? _maxEnergySpin;
+    private HSlider? _gameSpeedSlider;
+    private HSlider? _orbValueSlider;
+    private SpinBox? _bonusOrbPassiveSpin;
+    private HSlider? _summonAmountSlider;
+    private SpinBox? _bonusCardPlaySpin;
+    private SpinBox? _bonusXValueSpin;
+
+    private HSlider? _restHealSlider;
+    private HSlider? _cardUpgradeChanceSlider;
+    private CheckBox? _guaranteedPotionsCheck;
+    private SpinBox? _cardRewardPickSpin;
+    private CheckBox? _unlimitedShopRemovalCheck;
+    private CheckBox? _autoRefillShopCheck;
 
     private HSlider? _enemyHpSlider;
     private HSlider? _enemyDmgSlider;
@@ -139,6 +168,10 @@ public partial class ModSettingsDialog : CanvasLayer
     private CheckBox? _oneHitKillCheck;
     private CheckBox? _infPotionsCheck;
     private CheckBox? _noExhaustCheck;
+    private CheckBox? _infStarsCheck;
+    private CheckBox? _keepBlockCheck;
+    private CheckBox? _noEtherealExhaustCheck;
+    private CheckBox? _noCardAfflictionsCheck;
     private SpinBox? _bonusDrawSpin;
 
     private GridContainer? _deckGrid;
@@ -560,9 +593,117 @@ public partial class ModSettingsDialog : CanvasLayer
         }
     }
 
-    private static Theme CreateModTheme()
+    internal static Theme CreateModTheme()
     {
         var theme = new Theme();
+
+        static StyleBoxFlat MakeBox(Color bg, Color border, int radius = 4, int padX = 10, int padY = 5, int borderW = 1) => new()
+        {
+            BgColor = bg,
+            BorderColor = border,
+            BorderWidthBottom = borderW,
+            BorderWidthLeft = borderW,
+            BorderWidthRight = borderW,
+            BorderWidthTop = borderW,
+            CornerRadiusBottomLeft = radius,
+            CornerRadiusBottomRight = radius,
+            CornerRadiusTopLeft = radius,
+            CornerRadiusTopRight = radius,
+            ContentMarginLeft = padX,
+            ContentMarginRight = padX,
+            ContentMarginTop = padY,
+            ContentMarginBottom = padY
+        };
+
+        var panelStyle = MakeBox(new Color(0.06f, 0.07f, 0.10f, 0.96f), new Color(0.22f, 0.30f, 0.44f, 0.9f), radius: 8, padX: 12, padY: 10);
+        panelStyle.ShadowColor = new Color(0, 0, 0, 0.65f);
+        panelStyle.ShadowSize = 10;
+        theme.SetStylebox("panel", "PanelContainer", panelStyle);
+
+        var btnNormal = MakeBox(new Color(0.14f, 0.17f, 0.24f, 0.95f), new Color(0.28f, 0.36f, 0.50f, 0.85f), radius: 4, padX: 10, padY: 5);
+        var btnHover = MakeBox(new Color(0.19f, 0.24f, 0.34f, 0.98f), new Color(0.35f, 0.78f, 1.0f, 0.95f), radius: 4, padX: 10, padY: 5);
+        var btnPressed = MakeBox(new Color(0.10f, 0.13f, 0.19f, 1.0f), new Color(0.45f, 0.88f, 1.0f, 1.0f), radius: 4, padX: 10, padY: 5);
+        var btnDisabled = MakeBox(new Color(0.10f, 0.11f, 0.15f, 0.65f), new Color(0.20f, 0.22f, 0.28f, 0.45f), radius: 4, padX: 10, padY: 5);
+        var btnFocus = MakeBox(new Color(0, 0, 0, 0), new Color(0.35f, 0.85f, 1.0f, 0.7f), radius: 4, padX: 10, padY: 5);
+
+        foreach (string controlType in new[] { "Button", "OptionButton", "MenuButton" })
+        {
+            theme.SetStylebox("normal", controlType, btnNormal);
+            theme.SetStylebox("hover", controlType, btnHover);
+            theme.SetStylebox("pressed", controlType, btnPressed);
+            theme.SetStylebox("disabled", controlType, btnDisabled);
+            theme.SetStylebox("focus", controlType, btnFocus);
+            theme.SetColor("font_color", controlType, new Color(0.92f, 0.95f, 0.98f, 1f));
+            theme.SetColor("font_hover_color", controlType, Colors.White);
+            theme.SetColor("font_pressed_color", controlType, new Color(0.55f, 0.90f, 1.0f, 1f));
+            theme.SetColor("font_focus_color", controlType, Colors.White);
+            theme.SetColor("font_disabled_color", controlType, new Color(0.43f, 0.46f, 0.52f, 0.8f));
+        }
+
+        var inputNormal = MakeBox(new Color(0.08f, 0.09f, 0.13f, 0.98f), new Color(0.25f, 0.32f, 0.45f, 0.9f), radius: 4, padX: 8, padY: 5);
+        var inputFocus = MakeBox(new Color(0.09f, 0.11f, 0.16f, 1.0f), new Color(0.35f, 0.85f, 1.0f, 0.95f), radius: 4, padX: 8, padY: 5);
+        var inputReadOnly = MakeBox(new Color(0.07f, 0.08f, 0.11f, 0.75f), new Color(0.18f, 0.21f, 0.28f, 0.6f), radius: 4, padX: 8, padY: 5);
+        theme.SetStylebox("normal", "LineEdit", inputNormal);
+        theme.SetStylebox("focus", "LineEdit", inputFocus);
+        theme.SetStylebox("read_only", "LineEdit", inputReadOnly);
+        theme.SetColor("font_color", "LineEdit", new Color(0.93f, 0.96f, 1.0f, 1f));
+        theme.SetColor("font_placeholder_color", "LineEdit", new Color(0.50f, 0.55f, 0.65f, 0.8f));
+        theme.SetColor("font_uneditable_color", "LineEdit", new Color(0.52f, 0.56f, 0.64f, 0.8f));
+        theme.SetColor("caret_color", "LineEdit", new Color(0.40f, 0.88f, 1.0f, 1f));
+        theme.SetColor("selection_color", "LineEdit", new Color(0.22f, 0.50f, 0.78f, 0.6f));
+
+        var popupPanel = MakeBox(new Color(0.08f, 0.10f, 0.14f, 0.98f), new Color(0.30f, 0.45f, 0.68f, 0.95f), radius: 5, padX: 6, padY: 6);
+        var popupHover = MakeBox(new Color(0.18f, 0.27f, 0.40f, 0.95f), new Color(0.35f, 0.78f, 1.0f, 0.75f), radius: 3, padX: 6, padY: 4);
+        theme.SetStylebox("panel", "PopupMenu", popupPanel);
+        theme.SetStylebox("hover", "PopupMenu", popupHover);
+        theme.SetColor("font_color", "PopupMenu", new Color(0.92f, 0.95f, 0.98f, 1f));
+        theme.SetColor("font_hover_color", "PopupMenu", Colors.White);
+        theme.SetColor("font_disabled_color", "PopupMenu", new Color(0.45f, 0.48f, 0.55f, 0.75f));
+
+        var tabPanel = MakeBox(new Color(0.07f, 0.08f, 0.12f, 0.90f), new Color(0.20f, 0.26f, 0.36f, 0.85f), radius: 6, padX: 10, padY: 10);
+        var tabSelected = MakeBox(new Color(0.13f, 0.17f, 0.25f, 0.98f), new Color(0.30f, 0.50f, 0.75f, 0.9f), radius: 4, padX: 12, padY: 6);
+        var tabUnselected = MakeBox(new Color(0.09f, 0.10f, 0.15f, 0.85f), new Color(0.18f, 0.22f, 0.30f, 0.65f), radius: 4, padX: 12, padY: 6);
+        var tabHovered = MakeBox(new Color(0.13f, 0.16f, 0.23f, 0.95f), new Color(0.32f, 0.65f, 0.90f, 0.85f), radius: 4, padX: 12, padY: 6);
+        var tabDisabled = MakeBox(new Color(0.07f, 0.08f, 0.11f, 0.6f), new Color(0.15f, 0.17f, 0.22f, 0.4f), radius: 4, padX: 12, padY: 6);
+        theme.SetStylebox("panel", "TabContainer", tabPanel);
+        foreach (string tabType in new[] { "TabContainer", "TabBar" })
+        {
+            theme.SetStylebox("tab_selected", tabType, tabSelected);
+            theme.SetStylebox("tab_unselected", tabType, tabUnselected);
+            theme.SetStylebox("tab_hovered", tabType, tabHovered);
+            theme.SetStylebox("tab_disabled", tabType, tabDisabled);
+            theme.SetStylebox("tab_focus", tabType, btnFocus);
+            theme.SetColor("font_selected_color", tabType, Colors.White);
+            theme.SetColor("font_unselected_color", tabType, new Color(0.68f, 0.74f, 0.84f, 0.9f));
+            theme.SetColor("font_hovered_color", tabType, new Color(0.90f, 0.96f, 1.0f, 1f));
+            theme.SetColor("font_disabled_color", tabType, new Color(0.42f, 0.45f, 0.50f, 0.7f));
+        }
+
+        var checkNormal = MakeBox(new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), radius: 4, padX: 6, padY: 4, borderW: 0);
+        var checkHover = MakeBox(new Color(0.14f, 0.18f, 0.26f, 0.55f), new Color(0.28f, 0.48f, 0.70f, 0.45f), radius: 4, padX: 6, padY: 4);
+        theme.SetStylebox("normal", "CheckBox", checkNormal);
+        theme.SetStylebox("hover", "CheckBox", checkHover);
+        theme.SetStylebox("pressed", "CheckBox", checkNormal);
+        theme.SetStylebox("hover_pressed", "CheckBox", checkHover);
+        theme.SetStylebox("disabled", "CheckBox", checkNormal);
+        theme.SetStylebox("focus", "CheckBox", checkHover);
+        theme.SetColor("font_color", "CheckBox", new Color(0.90f, 0.94f, 0.98f, 1f));
+        theme.SetColor("font_hover_color", "CheckBox", Colors.White);
+        theme.SetColor("font_pressed_color", "CheckBox", new Color(0.65f, 0.94f, 1.0f, 1f));
+        theme.SetColor("font_hover_pressed_color", "CheckBox", new Color(0.75f, 0.96f, 1.0f, 1f));
+        theme.SetColor("font_disabled_color", "CheckBox", new Color(0.45f, 0.48f, 0.54f, 0.75f));
+
+        var scrollTrack = MakeBox(new Color(0.06f, 0.07f, 0.10f, 0.85f), new Color(0.15f, 0.18f, 0.24f, 0.5f), radius: 4, padX: 2, padY: 2);
+        var grabber = MakeBox(new Color(0.26f, 0.34f, 0.48f, 0.85f), new Color(0.35f, 0.46f, 0.64f, 0.9f), radius: 4, padX: 2, padY: 2);
+        var grabberHover = MakeBox(new Color(0.34f, 0.58f, 0.82f, 0.95f), new Color(0.45f, 0.82f, 1.0f, 0.95f), radius: 4, padX: 2, padY: 2);
+        var grabberPressed = MakeBox(new Color(0.38f, 0.75f, 0.98f, 1.0f), new Color(0.60f, 0.92f, 1.0f, 1.0f), radius: 4, padX: 2, padY: 2);
+        foreach (string sbType in new[] { "VScrollBar", "HScrollBar" })
+        {
+            theme.SetStylebox("scroll", sbType, scrollTrack);
+            theme.SetStylebox("grabber", sbType, grabber);
+            theme.SetStylebox("grabber_highlight", sbType, grabberHover);
+            theme.SetStylebox("grabber_pressed", sbType, grabberPressed);
+        }
 
         var tooltipStyle = new StyleBoxFlat
         {
@@ -748,6 +889,8 @@ public partial class ModSettingsDialog : CanvasLayer
 
         _tabs.AddChild(BuildTweaksTab());
 
+        AttachTabAnimations(_tabs);
+
         _tabs.TabChanged += (tabIdx) =>
         {
             RefreshTab(tabIdx);
@@ -767,55 +910,17 @@ public partial class ModSettingsDialog : CanvasLayer
                 CancelHotkeyAssignment();
             }
 
-            ConfigManager.Current.PreRunTweaks.MapRoomCount = 15;
-            ConfigManager.Current.PreRunTweaks.GoldRewardMultiplier = 1.0f;
-            ConfigManager.Current.PreRunTweaks.ShopDiscountMultiplier = 1.0f;
-            ConfigManager.Current.PreRunTweaks.CardRewardCount = 3;
-            ConfigManager.Current.PreRunTweaks.StartingGoldBonus = 0;
-            ConfigManager.Current.PreRunTweaks.StartingMaxHpBonus = 0;
-            ConfigManager.Current.PreRunTweaks.ForceNeowBonus = true;
-            ConfigManager.Current.PreRunTweaks.AllowMultipleRelics = false;
-            ConfigManager.Current.PreRunTweaks.PotionSlots = 3;
-            ConfigManager.Current.PreRunTweaks.FreeMapNavigation = false;
-
-            ConfigManager.Current.PreRunTweaks.MapNodeDistribution.EliteWeightMultiplier = 1.0f;
-            ConfigManager.Current.PreRunTweaks.MapNodeDistribution.ShopWeightMultiplier = 1.0f;
-            ConfigManager.Current.PreRunTweaks.MapNodeDistribution.EventWeightMultiplier = 1.0f;
-            ConfigManager.Current.PreRunTweaks.MapNodeDistribution.RestSiteWeightMultiplier = 1.0f;
-            ConfigManager.Current.PreRunTweaks.MapNodeDistribution.CombatWeightMultiplier = 1.0f;
-            ConfigManager.Current.PreRunTweaks.MapNodeDistribution.TreasureRoomMultiplier = 1.0f;
-
-            ConfigManager.Current.PreRunTweaks.EnemyHealthMultiplier = 1.0f;
-            ConfigManager.Current.PreRunTweaks.EnemyDamageMultiplier = 1.0f;
-            ConfigManager.Current.PreRunTweaks.EnemyDefendMultiplier = 1.0f;
-
-            ConfigManager.Current.PreRunTweaks.EndlessMode.Enabled = false;
-            ConfigManager.Current.PreRunTweaks.EndlessMode.EnemyScalingMultiplier = 2.0f;
-            ConfigManager.Current.PreRunTweaks.CustomSeed = "";
-            ConfigManager.Current.PreRunTweaks.BypassTutorialAndDiscoveryLocks = true;
-            RunTweaksSaveManager.SetFreeMapNavigation(false);
-
-            ConfigManager.Current.PreRunTweaks.PlayerDamageMultiplier = 1.0f;
-            ConfigManager.Current.PreRunTweaks.PlayerDefendMultiplier = 1.0f;
-            ConfigManager.Current.PreRunTweaks.MaxEnergy = 3;
+            ResetPreRunSection(finalize: false);
+            ResetMapWeightsSection(finalize: false);
+            ResetEnemyScalingSection(finalize: false);
+            ResetEndlessSection(finalize: false);
+            ResetPlayerScalingSection(finalize: false);
+            ResetRestRewardsShopSection(finalize: false);
 
             var snap = RunTweaksSaveManager.ActiveSnapshot;
             if (snap?.PreRunTweaks != null)
             {
-                snap.PreRunTweaks.EnemyHealthMultiplier = 1.0f;
-                snap.PreRunTweaks.EnemyDamageMultiplier = 1.0f;
-                snap.PreRunTweaks.EnemyDefendMultiplier = 1.0f;
-                snap.PreRunTweaks.PlayerDamageMultiplier = 1.0f;
-                snap.PreRunTweaks.PlayerDefendMultiplier = 1.0f;
-                snap.PreRunTweaks.MaxEnergy = 3;
                 snap.PreRunTweaks.PotionSlots = 3;
-                snap.PreRunTweaks.FreeMapNavigation = false;
-                if (snap.PreRunTweaks.EndlessMode != null)
-                {
-                    snap.PreRunTweaks.EndlessMode.Enabled = false;
-                    snap.PreRunTweaks.EndlessMode.EnemyScalingMultiplier = 2.0f;
-                }
-                RunTweaksSaveManager.SaveActiveSnapshot();
             }
 
             ConfigManager.Current.CombatSandbox.GodMode = false;
@@ -823,15 +928,15 @@ public partial class ModSettingsDialog : CanvasLayer
             ConfigManager.Current.CombatSandbox.OneHitKill = false;
             ConfigManager.Current.CombatSandbox.InfinitePotions = false;
             ConfigManager.Current.CombatSandbox.NoCardExhaust = false;
+            ConfigManager.Current.CombatSandbox.InfiniteStars = false;
+            ConfigManager.Current.CombatSandbox.KeepBlockBetweenTurns = false;
+            ConfigManager.Current.CombatSandbox.NoEtherealExhaust = false;
+            ConfigManager.Current.CombatSandbox.NoCardAfflictions = false;
             ConfigManager.Current.CombatSandbox.BonusDrawPerTurn = 0;
 
             RuntimeStateManager.ResetSessionState();
-            GameHelper.SetPlayerMaxEnergy(3);
             GameHelper.SetPlayerMaxPotionSlots(3);
-            GameHelper.RescaleActiveMonstersHp();
-            GameHelper.RefreshCombatIntents();
-            GameHelper.RefreshAllVisibleCards();
-            MapGenerationHooks.RefreshMapNavigationState(false);
+            SyncLiveTweaksToActiveSnapshot(ConfigManager.Current.PreRunTweaks);
 
             LoadSettingsValues();
             ConfigManager.SaveConfig();
@@ -900,13 +1005,129 @@ public partial class ModSettingsDialog : CanvasLayer
         AddChild(_dialogPanel);
     }
 
+    private static void AttachTabAnimations(TabContainer tabContainer, Color? accentColor = null)
+    {
+        var tabBar = tabContainer.GetTabBar();
+        if (tabBar == null) return;
+
+        var underline = new ColorRect
+        {
+            Name = "ActiveTabUnderline",
+            Color = accentColor ?? new Color(0.35f, 0.85f, 1f, 0.95f),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Visible = false,
+            Size = new Vector2(0, 2f)
+        };
+        tabBar.AddChild(underline);
+
+        Tween? activeTween = null;
+        Control? lastAnimatedTab = null;
+
+        void CancelActiveAnimation()
+        {
+            if (activeTween != null && GodotObject.IsInstanceValid(activeTween))
+            {
+                activeTween.Kill();
+                activeTween = null;
+            }
+            if (lastAnimatedTab != null && GodotObject.IsInstanceValid(lastAnimatedTab))
+            {
+                lastAnimatedTab.Modulate = Colors.White;
+            }
+        }
+
+        void SnapUnderline(int idx)
+        {
+            CancelActiveAnimation();
+            if (!GodotObject.IsInstanceValid(tabBar) || !GodotObject.IsInstanceValid(underline)) return;
+            if (idx < 0 || idx >= tabBar.TabCount) return;
+
+            Rect2 rect = tabBar.GetTabRect(idx);
+            if (rect.Size.X <= 0f) return;
+
+            underline.Position = new Vector2(rect.Position.X, Math.Max(0f, rect.End.Y - 2f));
+            underline.Size = new Vector2(rect.Size.X, 2f);
+            underline.Visible = true;
+        }
+
+        tabContainer.TabChanged += idx =>
+        {
+            CancelActiveAnimation();
+
+            int tabIdx = (int)idx;
+            var currentControl = tabContainer.GetTabControl(tabIdx);
+            if (Engine.TimeScale <= 0.05 || !tabContainer.IsVisibleInTree())
+            {
+                if (currentControl != null && GodotObject.IsInstanceValid(currentControl))
+                {
+                    currentControl.Modulate = Colors.White;
+                }
+                SnapUnderline(tabIdx);
+                return;
+            }
+
+            float speedScale = 1f / Math.Clamp((float)Engine.TimeScale, 0.1f, 10f);
+            var tween = tabContainer.CreateTween()
+                .SetParallel(true)
+                .SetSpeedScale(speedScale)
+                .SetTrans(Tween.TransitionType.Cubic)
+                .SetEase(Tween.EaseType.Out);
+            activeTween = tween;
+
+            if (currentControl != null && GodotObject.IsInstanceValid(currentControl))
+            {
+                currentControl.Modulate = new Color(1f, 1f, 1f, 0f);
+                tween.TweenProperty(currentControl, "modulate:a", 1f, 0.14f);
+                lastAnimatedTab = currentControl;
+            }
+
+            if (tabIdx >= 0 && tabIdx < tabBar.TabCount)
+            {
+                Rect2 target = tabBar.GetTabRect(tabIdx);
+                if (target.Size.X > 0f)
+                {
+                    float targetY = Math.Max(0f, target.End.Y - 2f);
+                    if (!underline.Visible)
+                    {
+                        underline.Position = new Vector2(target.Position.X, targetY);
+                        underline.Size = new Vector2(target.Size.X, 2f);
+                        underline.Visible = true;
+                    }
+                    else
+                    {
+                        tween.TweenProperty(underline, "position:x", target.Position.X, 0.16f);
+                        tween.TweenProperty(underline, "position:y", targetY, 0.16f);
+                        tween.TweenProperty(underline, "size:x", target.Size.X, 0.16f);
+                    }
+                }
+            }
+        };
+
+        tabBar.Resized += () => SnapUnderline(tabContainer.CurrentTab);
+        tabContainer.VisibilityChanged += () =>
+        {
+            if (tabContainer.IsVisibleInTree())
+            {
+                Callable.From(() => SnapUnderline(tabContainer.CurrentTab)).CallDeferred();
+            }
+        };
+        Callable.From(() => SnapUnderline(tabContainer.CurrentTab)).CallDeferred();
+    }
+
     private void MarkTweaksModified()
     {
         if (_isLoadingSettings) return;
         SaveSettingsValues();
     }
 
-    private static PanelContainer CreateSectionCard(string title, Control content, Color? accentColor = null, string? subtitle = null)
+    private static PanelContainer CreateSectionCard(
+        string title,
+        Control content,
+        Color? accentColor = null,
+        string? subtitle = null,
+        Action? onReset = null,
+        string? resetTooltip = null,
+        Action<Button>? captureResetButton = null)
     {
         var card = new PanelContainer
         {
@@ -955,6 +1176,20 @@ public partial class ModSettingsDialog : CanvasLayer
                 Modulate = new Color(0.6f, 0.65f, 0.72f, 0.85f)
             };
             headerHBox.AddChild(subLabel);
+        }
+
+        if (onReset != null)
+        {
+            headerHBox.AddSpacer(false);
+            var resetBtn = new Button
+            {
+                Text = " Reset ",
+                CustomMinimumSize = new Vector2(64, 24),
+                TooltipText = resetTooltip ?? $"Reset {title} to defaults"
+            };
+            resetBtn.Pressed += onReset;
+            captureResetButton?.Invoke(resetBtn);
+            headerHBox.AddChild(resetBtn);
         }
         vbox.AddChild(headerHBox);
 
@@ -1014,6 +1249,88 @@ public partial class ModSettingsDialog : CanvasLayer
         _tweaksRunLockNoticeContainer.AddChild(_tweaksRunLockNoticeLabel);
         rootVbox.AddChild(_tweaksRunLockNoticeContainer);
 
+        var presetsBar = new HBoxContainer();
+        presetsBar.AddThemeConstantOverride("separation", 8);
+        presetsBar.AddChild(new Label { Text = "Saved Preset: ", CustomMinimumSize = new Vector2(110, 0) });
+
+        _presetOptionButton = new OptionButton { CustomMinimumSize = new Vector2(200, 0), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _presetOptionButton.ItemSelected += idx =>
+        {
+            if (_presetOptionButton == null || _presetNameInput == null) return;
+            string selected = _presetOptionButton.GetItemMetadata((int)idx).AsString();
+            if (!string.IsNullOrEmpty(selected))
+            {
+                _presetNameInput.Text = selected;
+            }
+        };
+        presetsBar.AddChild(_presetOptionButton);
+
+        _presetNameInput = new LineEdit
+        {
+            PlaceholderText = "New or existing preset name...",
+            CustomMinimumSize = new Vector2(200, 0),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        presetsBar.AddChild(_presetNameInput);
+
+        var savePresetBtn = new Button { Text = " Save Preset ", CustomMinimumSize = new Vector2(105, 30) };
+        savePresetBtn.Pressed += () =>
+        {
+            string name = ResolveTargetPresetName();
+            if (string.IsNullOrWhiteSpace(name)) return;
+            SaveSettingsValues();
+            if (ConfigManager.SavePreset(name))
+            {
+                RefreshPresetsDropdown(name);
+            }
+        };
+        presetsBar.AddChild(savePresetBtn);
+
+        var loadPresetBtn = new Button { Text = " Load Preset ", CustomMinimumSize = new Vector2(105, 30) };
+        loadPresetBtn.Pressed += () =>
+        {
+            string name = ResolveTargetPresetName();
+            if (string.IsNullOrWhiteSpace(name)) return;
+            if (ConfigManager.LoadPreset(name))
+            {
+                bool freeNav = ConfigManager.Current.PreRunTweaks.FreeMapNavigation;
+                RunTweaksSaveManager.SetFreeMapNavigation(freeNav);
+                if (freeNav)
+                {
+                    GameHelper.EnsureCustomRunMode();
+                }
+                MapGenerationHooks.RefreshMapNavigationState(freeNav);
+                LoadSettingsValues();
+                RefreshPresetsDropdown(name);
+                SyncLiveTweaksToActiveSnapshot(ConfigManager.Current.PreRunTweaks);
+                try
+                {
+                    GameHelper.SetPlayerMaxEnergy(ConfigManager.Current.PreRunTweaks.MaxEnergy);
+                    GameHelper.RescaleActiveMonstersHp();
+                    GameHelper.RefreshCombatIntents();
+                    GameHelper.RefreshAllVisibleCards();
+                }
+                catch { }
+            }
+        };
+        presetsBar.AddChild(loadPresetBtn);
+
+        var deletePresetBtn = new Button { Text = " Delete ", CustomMinimumSize = new Vector2(80, 30) };
+        deletePresetBtn.Pressed += () =>
+        {
+            string name = ResolveTargetPresetName();
+            if (string.IsNullOrWhiteSpace(name)) return;
+            if (ConfigManager.DeletePreset(name))
+            {
+                if (_presetNameInput != null) _presetNameInput.Text = "";
+                RefreshPresetsDropdown();
+            }
+        };
+        presetsBar.AddChild(deletePresetBtn);
+
+        RefreshPresetsDropdown();
+        rootVbox.AddChild(CreateSectionCard("Tweak Presets", presetsBar, new Color(0.55f, 0.85f, 1f)));
+
         var grid = new GridContainer
         {
             Columns = 2,
@@ -1047,6 +1364,19 @@ public partial class ModSettingsDialog : CanvasLayer
         hotkeysBox.AddChild(CreateHotkeyRow("Quick God Mode Hotkey: ", out _quickGodModeBtn, () => _quickGodModeVal, val => _quickGodModeVal = val));
         hotkeysBox.AddChild(CreateHotkeyRow("Quick Kill All Enemies Hotkey: ", out _quickKillEnemiesBtn, () => _quickKillEnemiesVal, val => _quickKillEnemiesVal = val));
         hotkeysBox.AddChild(CreateHotkeyRow("Quick Open Shop Hotkey: ", out _quickOpenShopBtn, () => _quickOpenShopVal, val => _quickOpenShopVal = val));
+        hotkeysBox.AddChild(CreateHotkeyRow("Quick Infinite Energy Hotkey: ", out _quickInfEnergyBtn, () => _quickInfEnergyVal, val => _quickInfEnergyVal = val));
+        hotkeysBox.AddChild(CreateHotkeyRow("Quick 1-Hit Kill Hotkey: ", out _quickOneHitKillBtn, () => _quickOneHitKillVal, val => _quickOneHitKillVal = val));
+        hotkeysBox.AddChild(CreateHotkeyRow("Quick Free Map Nav Hotkey: ", out _quickFreeMapNavBtn, () => _quickFreeMapNavVal, val => _quickFreeMapNavVal = val));
+        hotkeysBox.AddChild(CreateHotkeyRow("Quick End Turn Hotkey: ", out _quickEndTurnBtn, () => _quickEndTurnVal, val => _quickEndTurnVal = val));
+        hotkeysBox.AddChild(CreateHotkeyRow("Quick Game Speed Hotkey: ", out _quickGameSpeedBtn, () => _quickGameSpeedVal, val => _quickGameSpeedVal = val));
+
+        _showConsoleOnStartCheck = new CheckBox
+        {
+            Text = " Show Debug Console on Startup",
+            TooltipText = "Automatically displays the floating Debug Console overlay when Slay the Spire 2 launches."
+        };
+        _showConsoleOnStartCheck.Toggled += _ => MarkTweaksModified();
+        hotkeysBox.AddChild(_showConsoleOnStartCheck);
 
         leftCol.AddChild(CreateSectionCard("Keybindings & Hotkeys", hotkeysBox, new Color(0.4f, 0.85f, 1f)));
 
@@ -1222,7 +1552,13 @@ public partial class ModSettingsDialog : CanvasLayer
         _bypassTutorialCheck.Toggled += _ => MarkTweaksModified();
         preRunBox.AddChild(_bypassTutorialCheck);
 
-        leftCol.AddChild(CreateSectionCard("Pre-Run Tweaks & Map Generation (Pre-Run Only)", preRunBox, new Color(1f, 0.85f, 0.35f)));
+        leftCol.AddChild(CreateSectionCard(
+            "Pre-Run Tweaks & Map Generation (Pre-Run Only)",
+            preRunBox,
+            new Color(1f, 0.85f, 0.35f),
+            onReset: () => ResetPreRunSection(),
+            resetTooltip: "Reset pre-run map size, rewards, starting bonuses, and seed to defaults",
+            captureResetButton: btn => _preRunResetBtn = btn));
 
         var endlessBox = new VBoxContainer();
         endlessBox.AddThemeConstantOverride("separation", 8);
@@ -1278,7 +1614,12 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         endlessBox.AddChild(_freeMapNavCheck);
 
-        leftCol.AddChild(CreateSectionCard("Endless Mode & Map Navigation", endlessBox, new Color(0.8f, 0.55f, 1f)));
+        leftCol.AddChild(CreateSectionCard(
+            "Endless Mode & Map Navigation",
+            endlessBox,
+            new Color(0.8f, 0.55f, 1f),
+            onReset: () => ResetEndlessSection(),
+            resetTooltip: "Reset Endless Mode and Free Map Navigation to defaults"));
 
         var weightsBox = new VBoxContainer();
         weightsBox.AddThemeConstantOverride("separation", 8);
@@ -1304,7 +1645,13 @@ public partial class ModSettingsDialog : CanvasLayer
         _treasureSlider = AddSliderControl(weightsBox, "Treasure Room Multiplier:", 0.0f, 5.0f, 0.1f, 1.0f);
         _treasureSlider.ValueChanged += _ => MarkTweaksModified();
 
-        rightCol.AddChild(CreateSectionCard("Map Node Generation Weights", weightsBox, new Color(0.45f, 0.95f, 0.65f)));
+        rightCol.AddChild(CreateSectionCard(
+            "Map Node Generation Weights",
+            weightsBox,
+            new Color(0.45f, 0.95f, 0.65f),
+            onReset: () => ResetMapWeightsSection(),
+            resetTooltip: "Reset all 6 map node generation weights back to 1.0x",
+            captureResetButton: btn => _weightsResetBtn = btn));
 
         var enemyBox = new VBoxContainer();
         enemyBox.AddThemeConstantOverride("separation", 8);
@@ -1354,7 +1701,12 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         _enemyDefSlider.DragEnded += changed => { if (changed) RunTweaksSaveManager.SaveActiveSnapshot(); };
 
-        rightCol.AddChild(CreateSectionCard("Enemy Multipliers & Scaling", enemyBox, new Color(1f, 0.45f, 0.45f)));
+        rightCol.AddChild(CreateSectionCard(
+            "Enemy Multipliers & Scaling",
+            enemyBox,
+            new Color(1f, 0.45f, 0.45f),
+            onReset: () => ResetEnemyScalingSection(),
+            resetTooltip: "Reset enemy HP, damage, and defend multipliers to 1.0x"));
 
         var playerScalingBox = new VBoxContainer();
         playerScalingBox.AddThemeConstantOverride("separation", 8);
@@ -1402,9 +1754,180 @@ public partial class ModSettingsDialog : CanvasLayer
         maxEnergyRow.AddChild(_maxEnergySpin);
         playerScalingBox.AddChild(maxEnergyRow);
 
-        rightCol.AddChild(CreateSectionCard("Player & Combat Scaling", playerScalingBox, new Color(0.35f, 0.85f, 1f)));
+        _gameSpeedSlider = AddSliderControl(playerScalingBox, "Game Speed Multiplier:", 0.5f, 4.0f, 0.25f, 1.0f);
+        _gameSpeedSlider.TooltipText = "Adjusts global Godot engine time scale (0.50x to 4.00x).";
+        _gameSpeedSlider.ValueChanged += val =>
+        {
+            if (_isLoadingSettings) return;
+            RuntimeStateManager.SetGameSpeed((float)val);
+            MarkTweaksModified();
+        };
+
+        _orbValueSlider = AddSliderControl(playerScalingBox, "Orb Value Multiplier:", 0.0f, 10.0f, 0.1f, 1.0f);
+        _orbValueSlider.ValueChanged += _ => MarkTweaksModified();
+
+        var bonusOrbRow = new HBoxContainer();
+        bonusOrbRow.AddChild(new Label { Text = "Bonus Orb Passive Triggers: ", CustomMinimumSize = new Vector2(230, 0) });
+        _bonusOrbPassiveSpin = new SpinBox { MinValue = 0, MaxValue = 10, Step = 1, Value = 0 }.MakeNumericOnly();
+        _bonusOrbPassiveSpin.ValueChanged += _ => MarkTweaksModified();
+        bonusOrbRow.AddChild(_bonusOrbPassiveSpin);
+        playerScalingBox.AddChild(bonusOrbRow);
+
+        _summonAmountSlider = AddSliderControl(playerScalingBox, "Summon Amount Multiplier:", 0.0f, 10.0f, 0.1f, 1.0f);
+        _summonAmountSlider.ValueChanged += _ => MarkTweaksModified();
+
+        var bonusCardPlayRow = new HBoxContainer();
+        bonusCardPlayRow.AddChild(new Label { Text = "Bonus Card Play Count: ", CustomMinimumSize = new Vector2(230, 0) });
+        _bonusCardPlaySpin = new SpinBox { MinValue = 0, MaxValue = 5, Step = 1, Value = 0 }.MakeNumericOnly();
+        _bonusCardPlaySpin.ValueChanged += _ => MarkTweaksModified();
+        bonusCardPlayRow.AddChild(_bonusCardPlaySpin);
+        playerScalingBox.AddChild(bonusCardPlayRow);
+
+        var bonusXRow = new HBoxContainer();
+        bonusXRow.AddChild(new Label { Text = "Bonus X-Cost Value: ", CustomMinimumSize = new Vector2(230, 0) });
+        _bonusXValueSpin = new SpinBox { MinValue = 0, MaxValue = 10, Step = 1, Value = 0 }.MakeNumericOnly();
+        _bonusXValueSpin.ValueChanged += _ => MarkTweaksModified();
+        bonusXRow.AddChild(_bonusXValueSpin);
+        playerScalingBox.AddChild(bonusXRow);
+
+        rightCol.AddChild(CreateSectionCard(
+            "Player & Combat Scaling",
+            playerScalingBox,
+            new Color(0.35f, 0.85f, 1f),
+            onReset: () => ResetPlayerScalingSection(),
+            resetTooltip: "Reset player scaling, max energy, game speed, orbs, and card bonuses to defaults"));
+
+        var economyBox = new VBoxContainer();
+        economyBox.AddThemeConstantOverride("separation", 8);
+
+        _restHealSlider = AddSliderControl(economyBox, "Rest Site Heal Multiplier:", 0.25f, 5.0f, 0.25f, 1.0f);
+        _restHealSlider.ValueChanged += _ => MarkTweaksModified();
+
+        _cardUpgradeChanceSlider = AddSliderControl(economyBox, "Card Upgrade Chance Mult:", 0.0f, 10.0f, 0.1f, 1.0f);
+        _cardUpgradeChanceSlider.ValueChanged += _ => MarkTweaksModified();
+
+        var rewardPickRow = new HBoxContainer();
+        rewardPickRow.AddChild(new Label { Text = "Card Reward Pick Count: ", CustomMinimumSize = new Vector2(230, 0) });
+        _cardRewardPickSpin = new SpinBox { MinValue = 1, MaxValue = 5, Step = 1, Value = 1 }.MakeNumericOnly();
+        _cardRewardPickSpin.ValueChanged += _ => MarkTweaksModified();
+        rewardPickRow.AddChild(_cardRewardPickSpin);
+        economyBox.AddChild(rewardPickRow);
+
+        _guaranteedPotionsCheck = new CheckBox { Text = " Guaranteed Potion Drops after combat" };
+        _guaranteedPotionsCheck.Toggled += _ => MarkTweaksModified();
+        economyBox.AddChild(_guaranteedPotionsCheck);
+
+        _unlimitedShopRemovalCheck = new CheckBox { Text = " Unlimited Shop Card Removal" };
+        _unlimitedShopRemovalCheck.Toggled += _ => MarkTweaksModified();
+        economyBox.AddChild(_unlimitedShopRemovalCheck);
+
+        _autoRefillShopCheck = new CheckBox { Text = " Auto-Refill Shop after purchasing" };
+        _autoRefillShopCheck.Toggled += _ => MarkTweaksModified();
+        economyBox.AddChild(_autoRefillShopCheck);
+
+        rightCol.AddChild(CreateSectionCard(
+            "Rest, Rewards & Shop Tweaks",
+            economyBox,
+            new Color(1f, 0.75f, 0.35f),
+            onReset: () => ResetRestRewardsShopSection(),
+            resetTooltip: "Reset rest heal, upgrade odds, card picks, potion drops, and shop tweaks to defaults"));
 
         return scroll;
+    }
+
+    private void FinalizeSectionReset(bool syncSnapshot, string logMessage)
+    {
+        if (syncSnapshot)
+        {
+            SyncLiveTweaksToActiveSnapshot(ConfigManager.Current.PreRunTweaks);
+        }
+        LoadSettingsValues();
+        ConfigManager.SaveConfig();
+        ModLogger.Info(logMessage);
+    }
+
+    private void ResetPreRunSection(bool finalize = true)
+    {
+        var tweaks = ConfigManager.Current.PreRunTweaks;
+        tweaks.MapRoomCount = 15;
+        tweaks.GoldRewardMultiplier = 1.0f;
+        tweaks.ShopDiscountMultiplier = 1.0f;
+        tweaks.CardRewardCount = 3;
+        tweaks.StartingGoldBonus = 0;
+        tweaks.StartingMaxHpBonus = 0;
+        tweaks.PotionSlots = 3;
+        tweaks.AllowMultipleRelics = false;
+        tweaks.ForceNeowBonus = true;
+        tweaks.CustomSeed = "";
+        tweaks.BypassTutorialAndDiscoveryLocks = true;
+        if (finalize) FinalizeSectionReset(syncSnapshot: false, "Reset Pre-Run Tweaks & Map Generation to defaults.");
+    }
+
+    private void ResetEndlessSection(bool finalize = true)
+    {
+        var tweaks = ConfigManager.Current.PreRunTweaks;
+        if (tweaks.EndlessMode != null)
+        {
+            tweaks.EndlessMode.Enabled = false;
+            tweaks.EndlessMode.EnemyScalingMultiplier = 2.0f;
+        }
+        tweaks.FreeMapNavigation = false;
+        RunTweaksSaveManager.SetFreeMapNavigation(false);
+        MapGenerationHooks.RefreshMapNavigationState(false);
+        if (finalize) FinalizeSectionReset(syncSnapshot: true, "Reset Endless Mode & Map Navigation to defaults.");
+    }
+
+    private void ResetMapWeightsSection(bool finalize = true)
+    {
+        var dist = ConfigManager.Current.PreRunTweaks.MapNodeDistribution;
+        dist.EliteWeightMultiplier = 1.0f;
+        dist.ShopWeightMultiplier = 1.0f;
+        dist.EventWeightMultiplier = 1.0f;
+        dist.RestSiteWeightMultiplier = 1.0f;
+        dist.CombatWeightMultiplier = 1.0f;
+        dist.TreasureRoomMultiplier = 1.0f;
+        if (finalize) FinalizeSectionReset(syncSnapshot: false, "Reset Map Node Generation Weights to 1.0x defaults.");
+    }
+
+    private void ResetEnemyScalingSection(bool finalize = true)
+    {
+        var tweaks = ConfigManager.Current.PreRunTweaks;
+        tweaks.EnemyHealthMultiplier = 1.0f;
+        tweaks.EnemyDamageMultiplier = 1.0f;
+        tweaks.EnemyDefendMultiplier = 1.0f;
+        GameHelper.RescaleActiveMonstersHp();
+        GameHelper.RefreshCombatIntents();
+        if (finalize) FinalizeSectionReset(syncSnapshot: true, "Reset Enemy Multipliers & Scaling to 1.0x defaults.");
+    }
+
+    private void ResetPlayerScalingSection(bool finalize = true)
+    {
+        var tweaks = ConfigManager.Current.PreRunTweaks;
+        tweaks.PlayerDamageMultiplier = 1.0f;
+        tweaks.PlayerDefendMultiplier = 1.0f;
+        tweaks.MaxEnergy = 3;
+        tweaks.GameSpeedMultiplier = 1.0f;
+        tweaks.OrbValueMultiplier = 1.0f;
+        tweaks.BonusOrbPassiveTriggers = 0;
+        tweaks.SummonAmountMultiplier = 1.0f;
+        tweaks.BonusCardPlayCount = 0;
+        tweaks.BonusXValue = 0;
+        RuntimeStateManager.SetGameSpeed(1.0f);
+        GameHelper.SetPlayerMaxEnergy(3);
+        GameHelper.RefreshAllVisibleCards();
+        if (finalize) FinalizeSectionReset(syncSnapshot: true, "Reset Player & Combat Scaling to defaults.");
+    }
+
+    private void ResetRestRewardsShopSection(bool finalize = true)
+    {
+        var tweaks = ConfigManager.Current.PreRunTweaks;
+        tweaks.RestSiteHealMultiplier = 1.0f;
+        tweaks.CardUpgradeChanceMultiplier = 1.0f;
+        tweaks.CardRewardPickCount = 1;
+        tweaks.GuaranteedPotionDrops = false;
+        tweaks.UnlimitedShopCardRemoval = false;
+        tweaks.AutoRefillShop = false;
+        if (finalize) FinalizeSectionReset(syncSnapshot: true, "Reset Rest, Rewards & Shop Tweaks to defaults.");
     }
 
     private void UpdateTweaksRunLockState(bool inRun)
@@ -1435,6 +1958,8 @@ public partial class ModSettingsDialog : CanvasLayer
         if (_restSlider != null) _restSlider.Editable = allowPreRunEdits;
         if (_combatSlider != null) _combatSlider.Editable = allowPreRunEdits;
         if (_treasureSlider != null) _treasureSlider.Editable = allowPreRunEdits;
+        if (_preRunResetBtn != null) _preRunResetBtn.Disabled = !allowPreRunEdits;
+        if (_weightsResetBtn != null) _weightsResetBtn.Disabled = !allowPreRunEdits;
     }
 
     private sealed class ItemEntry
@@ -1567,12 +2092,23 @@ public partial class ModSettingsDialog : CanvasLayer
         _quickGodModeVal = general.QuickGodModeKey ?? "";
         _quickKillEnemiesVal = general.QuickKillEnemiesKey ?? "";
         _quickOpenShopVal = general.QuickOpenShopKey ?? "";
+        _quickInfEnergyVal = general.QuickInfiniteEnergyKey ?? "";
+        _quickOneHitKillVal = general.QuickOneHitKillKey ?? "";
+        _quickFreeMapNavVal = general.QuickFreeMapNavKey ?? "";
+        _quickEndTurnVal = general.QuickEndTurnKey ?? "";
+        _quickGameSpeedVal = general.QuickGameSpeedKey ?? "";
 
         if (_consoleHotkeyBtn != null) UpdateHotkeyButtonText(_consoleHotkeyBtn, _consoleHotkeyVal, GeneralConfig.DefaultConsoleHotkey);
         if (_guiHotkeyBtn != null) UpdateHotkeyButtonText(_guiHotkeyBtn, _guiHotkeyVal, GeneralConfig.DefaultGuiOverlayHotkey);
         if (_quickGodModeBtn != null) UpdateHotkeyButtonText(_quickGodModeBtn, _quickGodModeVal);
         if (_quickKillEnemiesBtn != null) UpdateHotkeyButtonText(_quickKillEnemiesBtn, _quickKillEnemiesVal);
         if (_quickOpenShopBtn != null) UpdateHotkeyButtonText(_quickOpenShopBtn, _quickOpenShopVal);
+        if (_quickInfEnergyBtn != null) UpdateHotkeyButtonText(_quickInfEnergyBtn, _quickInfEnergyVal);
+        if (_quickOneHitKillBtn != null) UpdateHotkeyButtonText(_quickOneHitKillBtn, _quickOneHitKillVal);
+        if (_quickFreeMapNavBtn != null) UpdateHotkeyButtonText(_quickFreeMapNavBtn, _quickFreeMapNavVal);
+        if (_quickEndTurnBtn != null) UpdateHotkeyButtonText(_quickEndTurnBtn, _quickEndTurnVal);
+        if (_quickGameSpeedBtn != null) UpdateHotkeyButtonText(_quickGameSpeedBtn, _quickGameSpeedVal);
+        if (_showConsoleOnStartCheck != null) _showConsoleOnStartCheck.ButtonPressed = ConfigManager.Current.UI.ShowDebugConsoleOnStart;
 
         if (_tweaksRunLockNoticeContainer != null && _tweaksRunLockNoticeLabel != null)
         {
@@ -1630,6 +2166,19 @@ public partial class ModSettingsDialog : CanvasLayer
         if (_playerDmgSlider != null) _playerDmgSlider.Value = tweaks.PlayerDamageMultiplier;
         if (_playerDefSlider != null) _playerDefSlider.Value = tweaks.PlayerDefendMultiplier;
         if (_maxEnergySpin != null) _maxEnergySpin.Value = tweaks.MaxEnergy;
+        if (_gameSpeedSlider != null) _gameSpeedSlider.Value = tweaks.GameSpeedMultiplier;
+        if (_orbValueSlider != null) _orbValueSlider.Value = tweaks.OrbValueMultiplier;
+        if (_bonusOrbPassiveSpin != null) _bonusOrbPassiveSpin.Value = tweaks.BonusOrbPassiveTriggers;
+        if (_summonAmountSlider != null) _summonAmountSlider.Value = tweaks.SummonAmountMultiplier;
+        if (_bonusCardPlaySpin != null) _bonusCardPlaySpin.Value = tweaks.BonusCardPlayCount;
+        if (_bonusXValueSpin != null) _bonusXValueSpin.Value = tweaks.BonusXValue;
+
+        if (_restHealSlider != null) _restHealSlider.Value = tweaks.RestSiteHealMultiplier;
+        if (_cardUpgradeChanceSlider != null) _cardUpgradeChanceSlider.Value = tweaks.CardUpgradeChanceMultiplier;
+        if (_cardRewardPickSpin != null) _cardRewardPickSpin.Value = tweaks.CardRewardPickCount;
+        if (_guaranteedPotionsCheck != null) _guaranteedPotionsCheck.ButtonPressed = tweaks.GuaranteedPotionDrops;
+        if (_unlimitedShopRemovalCheck != null) _unlimitedShopRemovalCheck.ButtonPressed = tweaks.UnlimitedShopCardRemoval;
+        if (_autoRefillShopCheck != null) _autoRefillShopCheck.ButtonPressed = tweaks.AutoRefillShop;
 
         var endlessSnap = RunTweaksSaveManager.ActiveSnapshot;
         bool endlessActive = RunTweaksSaveManager.IsEndlessModeActive();
@@ -1642,7 +2191,13 @@ public partial class ModSettingsDialog : CanvasLayer
         if (_oneHitKillCheck != null) _oneHitKillCheck.ButtonPressed = RuntimeStateManager.OneHitKillEnabled;
         if (_infPotionsCheck != null) _infPotionsCheck.ButtonPressed = RuntimeStateManager.InfinitePotionsEnabled;
         if (_noExhaustCheck != null) _noExhaustCheck.ButtonPressed = RuntimeStateManager.NoCardExhaustEnabled;
+        if (_infStarsCheck != null) _infStarsCheck.ButtonPressed = RuntimeStateManager.InfiniteStarsEnabled;
+        if (_keepBlockCheck != null) _keepBlockCheck.ButtonPressed = RuntimeStateManager.KeepBlockEnabled;
+        if (_noEtherealExhaustCheck != null) _noEtherealExhaustCheck.ButtonPressed = RuntimeStateManager.NoEtherealExhaustEnabled;
+        if (_noCardAfflictionsCheck != null) _noCardAfflictionsCheck.ButtonPressed = RuntimeStateManager.NoCardAfflictionsEnabled;
         if (_bonusDrawSpin != null) _bonusDrawSpin.Value = sandbox.BonusDrawPerTurn;
+
+        RefreshPresetsDropdown(_presetNameInput?.Text?.Trim());
 
         var player = InventoryDirector.GetActivePlayer();
         var selectedChar = GameHelper.GetSelectedCharacterModel();
@@ -1688,6 +2243,15 @@ public partial class ModSettingsDialog : CanvasLayer
             general.QuickGodModeKey = _quickGodModeVal ?? "";
             general.QuickKillEnemiesKey = _quickKillEnemiesVal ?? "";
             general.QuickOpenShopKey = _quickOpenShopVal ?? "";
+            general.QuickInfiniteEnergyKey = _quickInfEnergyVal ?? "";
+            general.QuickOneHitKillKey = _quickOneHitKillVal ?? "";
+            general.QuickFreeMapNavKey = _quickFreeMapNavVal ?? "";
+            general.QuickEndTurnKey = _quickEndTurnVal ?? "";
+            general.QuickGameSpeedKey = _quickGameSpeedVal ?? "";
+            if (_showConsoleOnStartCheck != null && GodotObject.IsInstanceValid(_showConsoleOnStartCheck))
+            {
+                ConfigManager.Current.UI.ShowDebugConsoleOnStart = _showConsoleOnStartCheck.ButtonPressed;
+            }
 
             if (_mapRoomCountSpin != null && GodotObject.IsInstanceValid(_mapRoomCountSpin)) tweaks.MapRoomCount = (int)_mapRoomCountSpin.Value;
             if (_goldSlider != null && GodotObject.IsInstanceValid(_goldSlider)) tweaks.GoldRewardMultiplier = (float)_goldSlider.Value;
@@ -1734,6 +2298,22 @@ public partial class ModSettingsDialog : CanvasLayer
                     try { GameHelper.SetPlayerMaxEnergy(energyVal); } catch { }
                 }
             }
+            if (_gameSpeedSlider != null && GodotObject.IsInstanceValid(_gameSpeedSlider))
+            {
+                tweaks.GameSpeedMultiplier = (float)_gameSpeedSlider.Value;
+            }
+            if (_orbValueSlider != null && GodotObject.IsInstanceValid(_orbValueSlider)) tweaks.OrbValueMultiplier = (float)_orbValueSlider.Value;
+            if (_bonusOrbPassiveSpin != null && GodotObject.IsInstanceValid(_bonusOrbPassiveSpin)) tweaks.BonusOrbPassiveTriggers = (int)_bonusOrbPassiveSpin.Value;
+            if (_summonAmountSlider != null && GodotObject.IsInstanceValid(_summonAmountSlider)) tweaks.SummonAmountMultiplier = (float)_summonAmountSlider.Value;
+            if (_bonusCardPlaySpin != null && GodotObject.IsInstanceValid(_bonusCardPlaySpin)) tweaks.BonusCardPlayCount = (int)_bonusCardPlaySpin.Value;
+            if (_bonusXValueSpin != null && GodotObject.IsInstanceValid(_bonusXValueSpin)) tweaks.BonusXValue = (int)_bonusXValueSpin.Value;
+
+            if (_restHealSlider != null && GodotObject.IsInstanceValid(_restHealSlider)) tweaks.RestSiteHealMultiplier = (float)_restHealSlider.Value;
+            if (_cardUpgradeChanceSlider != null && GodotObject.IsInstanceValid(_cardUpgradeChanceSlider)) tweaks.CardUpgradeChanceMultiplier = (float)_cardUpgradeChanceSlider.Value;
+            if (_cardRewardPickSpin != null && GodotObject.IsInstanceValid(_cardRewardPickSpin)) tweaks.CardRewardPickCount = (int)_cardRewardPickSpin.Value;
+            if (_guaranteedPotionsCheck != null && GodotObject.IsInstanceValid(_guaranteedPotionsCheck)) tweaks.GuaranteedPotionDrops = _guaranteedPotionsCheck.ButtonPressed;
+            if (_unlimitedShopRemovalCheck != null && GodotObject.IsInstanceValid(_unlimitedShopRemovalCheck)) tweaks.UnlimitedShopCardRemoval = _unlimitedShopRemovalCheck.ButtonPressed;
+            if (_autoRefillShopCheck != null && GodotObject.IsInstanceValid(_autoRefillShopCheck)) tweaks.AutoRefillShop = _autoRefillShopCheck.ButtonPressed;
 
             if (tweaks.EndlessMode != null)
             {
@@ -1765,25 +2345,25 @@ public partial class ModSettingsDialog : CanvasLayer
             {
                 RuntimeStateManager.NoCardExhaustEnabled = _noExhaustCheck.ButtonPressed;
             }
+            if (_infStarsCheck != null && GodotObject.IsInstanceValid(_infStarsCheck))
+            {
+                RuntimeStateManager.InfiniteStarsEnabled = _infStarsCheck.ButtonPressed;
+            }
+            if (_keepBlockCheck != null && GodotObject.IsInstanceValid(_keepBlockCheck))
+            {
+                RuntimeStateManager.KeepBlockEnabled = _keepBlockCheck.ButtonPressed;
+            }
+            if (_noEtherealExhaustCheck != null && GodotObject.IsInstanceValid(_noEtherealExhaustCheck))
+            {
+                RuntimeStateManager.NoEtherealExhaustEnabled = _noEtherealExhaustCheck.ButtonPressed;
+            }
+            if (_noCardAfflictionsCheck != null && GodotObject.IsInstanceValid(_noCardAfflictionsCheck))
+            {
+                RuntimeStateManager.NoCardAfflictionsEnabled = _noCardAfflictionsCheck.ButtonPressed;
+            }
             if (_bonusDrawSpin != null && GodotObject.IsInstanceValid(_bonusDrawSpin)) sandbox.BonusDrawPerTurn = (int)_bonusDrawSpin.Value;
 
-            var snap = RunTweaksSaveManager.ActiveSnapshot;
-            if (snap?.PreRunTweaks != null)
-            {
-                snap.PreRunTweaks.FreeMapNavigation = tweaks.FreeMapNavigation;
-                snap.PreRunTweaks.EnemyHealthMultiplier = tweaks.EnemyHealthMultiplier;
-                snap.PreRunTweaks.EnemyDamageMultiplier = tweaks.EnemyDamageMultiplier;
-                snap.PreRunTweaks.EnemyDefendMultiplier = tweaks.EnemyDefendMultiplier;
-                snap.PreRunTweaks.PlayerDamageMultiplier = tweaks.PlayerDamageMultiplier;
-                snap.PreRunTweaks.PlayerDefendMultiplier = tweaks.PlayerDefendMultiplier;
-                snap.PreRunTweaks.MaxEnergy = tweaks.MaxEnergy;
-                if (snap.PreRunTweaks.EndlessMode != null && tweaks.EndlessMode != null)
-                {
-                    snap.PreRunTweaks.EndlessMode.Enabled = tweaks.EndlessMode.Enabled;
-                    snap.PreRunTweaks.EndlessMode.EnemyScalingMultiplier = tweaks.EndlessMode.EnemyScalingMultiplier;
-                }
-                RunTweaksSaveManager.SaveActiveSnapshot();
-            }
+            SyncLiveTweaksToActiveSnapshot(tweaks);
 
             if (_dialogPanel != null && GodotObject.IsInstanceValid(_dialogPanel) && _dialogPanel.Visible)
             {
@@ -1921,6 +2501,80 @@ public partial class ModSettingsDialog : CanvasLayer
 
         outButton = assignBtn;
         return row;
+    }
+
+    private string ResolveTargetPresetName()
+    {
+        string typed = _presetNameInput?.Text?.Trim() ?? "";
+        if (!string.IsNullOrEmpty(typed)) return typed;
+
+        if (_presetOptionButton != null && GodotObject.IsInstanceValid(_presetOptionButton) && _presetOptionButton.Selected >= 0)
+        {
+            return _presetOptionButton.GetItemMetadata(_presetOptionButton.Selected).AsString() ?? "";
+        }
+        return "";
+    }
+
+    private void RefreshPresetsDropdown(string? selectName = null)
+    {
+        if (_presetOptionButton == null || !GodotObject.IsInstanceValid(_presetOptionButton)) return;
+
+        var presets = ConfigManager.ListPresets();
+        _presetOptionButton.Clear();
+
+        if (presets.Count == 0)
+        {
+            _presetOptionButton.AddItem("(No saved presets)", 0);
+            _presetOptionButton.SetItemMetadata(0, "");
+            _presetOptionButton.SetItemDisabled(0, true);
+            _presetOptionButton.Select(0);
+            return;
+        }
+
+        int selectIdx = 0;
+        for (int i = 0; i < presets.Count; i++)
+        {
+            string name = presets[i];
+            _presetOptionButton.AddItem(name, i);
+            _presetOptionButton.SetItemMetadata(i, name);
+            if (!string.IsNullOrEmpty(selectName) && name.Equals(selectName, StringComparison.OrdinalIgnoreCase))
+            {
+                selectIdx = i;
+            }
+        }
+        _presetOptionButton.Select(selectIdx);
+    }
+
+    private static void SyncLiveTweaksToActiveSnapshot(PreRunTweaksConfig tweaks)
+    {
+        var snap = RunTweaksSaveManager.ActiveSnapshot;
+        if (snap?.PreRunTweaks == null) return;
+
+        snap.PreRunTweaks.FreeMapNavigation = tweaks.FreeMapNavigation;
+        snap.PreRunTweaks.EnemyHealthMultiplier = tweaks.EnemyHealthMultiplier;
+        snap.PreRunTweaks.EnemyDamageMultiplier = tweaks.EnemyDamageMultiplier;
+        snap.PreRunTweaks.EnemyDefendMultiplier = tweaks.EnemyDefendMultiplier;
+        snap.PreRunTweaks.PlayerDamageMultiplier = tweaks.PlayerDamageMultiplier;
+        snap.PreRunTweaks.PlayerDefendMultiplier = tweaks.PlayerDefendMultiplier;
+        snap.PreRunTweaks.MaxEnergy = tweaks.MaxEnergy;
+        snap.PreRunTweaks.OrbValueMultiplier = tweaks.OrbValueMultiplier;
+        snap.PreRunTweaks.BonusOrbPassiveTriggers = tweaks.BonusOrbPassiveTriggers;
+        snap.PreRunTweaks.SummonAmountMultiplier = tweaks.SummonAmountMultiplier;
+        snap.PreRunTweaks.BonusCardPlayCount = tweaks.BonusCardPlayCount;
+        snap.PreRunTweaks.BonusXValue = tweaks.BonusXValue;
+        snap.PreRunTweaks.RestSiteHealMultiplier = tweaks.RestSiteHealMultiplier;
+        snap.PreRunTweaks.CardUpgradeChanceMultiplier = tweaks.CardUpgradeChanceMultiplier;
+        snap.PreRunTweaks.GuaranteedPotionDrops = tweaks.GuaranteedPotionDrops;
+        snap.PreRunTweaks.CardRewardPickCount = tweaks.CardRewardPickCount;
+        snap.PreRunTweaks.UnlimitedShopCardRemoval = tweaks.UnlimitedShopCardRemoval;
+        snap.PreRunTweaks.AutoRefillShop = tweaks.AutoRefillShop;
+        snap.PreRunTweaks.GameSpeedMultiplier = tweaks.GameSpeedMultiplier;
+        if (snap.PreRunTweaks.EndlessMode != null && tweaks.EndlessMode != null)
+        {
+            snap.PreRunTweaks.EndlessMode.Enabled = tweaks.EndlessMode.Enabled;
+            snap.PreRunTweaks.EndlessMode.EnemyScalingMultiplier = tweaks.EndlessMode.EnemyScalingMultiplier;
+        }
+        RunTweaksSaveManager.SaveActiveSnapshot();
     }
 }
 

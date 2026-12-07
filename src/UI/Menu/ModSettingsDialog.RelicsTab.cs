@@ -25,6 +25,8 @@ public partial class ModSettingsDialog : CanvasLayer
         subTabs.AddChild(BuildAvailableRelicsSubTab());
         subTabs.AddChild(BuildActiveRelicsSubTab());
 
+        AttachTabAnimations(subTabs, new Color(0.85f, 0.55f, 1f, 0.95f));
+
         subTabs.TabChanged += (subTabIdx) => RefreshRealTimeRelicTabs();
 
         return relicsRoot;
@@ -32,18 +34,13 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private Control BuildAvailableRelicsSubTab()
     {
-        var scroll = new ScrollContainer 
-        { 
-            Name = "Available Relics", 
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, 
-            SizeFlagsVertical = Control.SizeFlags.ExpandFill 
+        var root = new VBoxContainer
+        {
+            Name = "Available Relics",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
-        var vbox = new VBoxContainer 
-        { 
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, 
-            SizeFlagsVertical = Control.SizeFlags.ExpandFill 
-        };
-        scroll.AddChild(vbox);
+        root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
         titleBox.AddChild(new Label { Text = "Available Relics Compendium:", Modulate = new Color(0.85f, 0.55f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
@@ -57,16 +54,25 @@ public partial class ModSettingsDialog : CanvasLayer
             confirm.PopupCentered();
         };
         titleBox.AddChild(addAllBtn);
-        vbox.AddChild(titleBox);
+        root.AddChild(titleBox);
 
         var searchRow = new HBoxContainer();
         var searchInput = new LineEdit
         {
             PlaceholderText = "Search relics by name, ID, or description (e.g. 'Vajra', 'Anchor', 'Akabeko')...",
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClearButtonEnabled = true
         };
         searchRow.AddChild(searchInput);
-        vbox.AddChild(searchRow);
+        root.AddChild(searchRow);
+        root.AddChild(new HSeparator());
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        root.AddChild(scroll);
 
         var grid = new GridContainer 
         { 
@@ -76,7 +82,7 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         grid.AddThemeConstantOverride("h_separation", 10);
         grid.AddThemeConstantOverride("v_separation", 10);
-        vbox.AddChild(grid);
+        scroll.AddChild(grid);
 
         var allRelics = AIOTweaks.Core.GameHelper.GetAllRelicIds();
         _availableRelicEntries.Clear();
@@ -182,14 +188,18 @@ public partial class ModSettingsDialog : CanvasLayer
             }
         };
 
-        return scroll;
+        return root;
     }
 
     private Control BuildActiveRelicsSubTab()
     {
-        var scroll = new ScrollContainer { Name = "Active Relics", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        var vbox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        scroll.AddChild(vbox);
+        var root = new VBoxContainer
+        {
+            Name = "Active Relics",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
         titleBox.AddChild(new Label { Text = "Equipped Relics:", Modulate = new Color(0.85f, 0.55f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
@@ -207,11 +217,15 @@ public partial class ModSettingsDialog : CanvasLayer
         var refreshBtn = new Button { Text = " Refresh " };
         refreshBtn.Pressed += () => RefreshRealTimeRelicTabs();
         titleBox.AddChild(refreshBtn);
-        vbox.AddChild(titleBox);
+        root.AddChild(titleBox);
+        root.AddChild(new HSeparator());
+
+        var scroll = new ScrollContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        root.AddChild(scroll);
 
         _activeRelicsGrid = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        vbox.AddChild(_activeRelicsGrid);
-        return scroll;
+        scroll.AddChild(_activeRelicsGrid);
+        return root;
     }
 
     private void RefreshRealTimeRelicTabs()

@@ -29,6 +29,8 @@ public partial class ModSettingsDialog : CanvasLayer
         subTabs.AddChild(BuildDiscardPileSubTab());
         subTabs.AddChild(BuildExhaustPileSubTab());
 
+        AttachTabAnimations(subTabs, new Color(0.4f, 0.8f, 1f, 0.95f));
+
         subTabs.TabChanged += (subTabIdx) => RefreshRealTimeCardTabs();
 
         return cardsRoot;
@@ -36,18 +38,13 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private Control BuildAvailableCardsSubTab()
     {
-        var scroll = new ScrollContainer 
-        { 
-            Name = "Available Cards", 
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, 
-            SizeFlagsVertical = Control.SizeFlags.ExpandFill 
+        var root = new VBoxContainer
+        {
+            Name = "Available Cards",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
-        var vbox = new VBoxContainer 
-        { 
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, 
-            SizeFlagsVertical = Control.SizeFlags.ExpandFill 
-        };
-        scroll.AddChild(vbox);
+        root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
         titleBox.AddChild(new Label { Text = "Available Cards:", Modulate = new Color(0.4f, 0.8f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
@@ -61,13 +58,14 @@ public partial class ModSettingsDialog : CanvasLayer
             confirm.PopupCentered();
         };
         titleBox.AddChild(addAllBtn);
-        vbox.AddChild(titleBox);
+        root.AddChild(titleBox);
 
         var filterRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         var searchInput = new LineEdit
         {
             PlaceholderText = "Search cards (e.g. 'Strike', 'Bash', 'DemonForm')...",
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClearButtonEnabled = true
         };
         filterRow.AddChild(searchInput);
 
@@ -237,7 +235,15 @@ public partial class ModSettingsDialog : CanvasLayer
         filterRow.AddChild(poolFilterButton);
         filterRow.AddChild(typeFilterButton);
         filterRow.AddChild(rarityFilterButton);
-        vbox.AddChild(filterRow);
+        root.AddChild(filterRow);
+        root.AddChild(new HSeparator());
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        root.AddChild(scroll);
 
         var grid = new GridContainer 
         { 
@@ -247,7 +253,7 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         grid.AddThemeConstantOverride("h_separation", 15);
         grid.AddThemeConstantOverride("v_separation", 15);
-        vbox.AddChild(grid);
+        scroll.AddChild(grid);
 
         var allCards = AIOTweaks.Core.GameHelper.GetAllCardIds();
         var cardToPool = AIOTweaks.Core.GameHelper.GetCardPoolMapping();
@@ -510,44 +516,57 @@ public partial class ModSettingsDialog : CanvasLayer
         searchInput.TextChanged += _ => applyFilter();
         applyFilter();
 
-        return scroll;
+        return root;
     }
 
     private Control BuildDeckSubTab()
     {
-        var scroll = new ScrollContainer { Name = "Deck", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        var vbox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        scroll.AddChild(vbox);
+        var root = new VBoxContainer { Name = "Deck", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
         _deckTitleLabel = new Label { Text = "Current Deck:", Modulate = new Color(0.4f, 1f, 0.4f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         titleBox.AddChild(_deckTitleLabel);
         
         var rmAllBtn = new Button { Text = " Remove All " };
-        rmAllBtn.Pressed += () => 
-        {
-            var confirm = new ConfirmationDialog { Title = "Confirm Remove All Cards", DialogText = "Are you sure you want to remove all cards from your master deck?" };
-            confirm.Confirmed += () => { CardDirector.RemoveCardFromDeck("all"); RefreshRealTimeCardTabs(); };
-            AddChild(confirm);
-            confirm.PopupCentered();
-        };
+        rmAllBtn.Pressed += () => ShowDeckConfirmation(
+            "Confirm Remove All Cards",
+            "Are you sure you want to remove all cards from your master deck?",
+            () => CardDirector.RemoveCardFromDeck("all"));
         titleBox.AddChild(rmAllBtn);
+
+        var upgradeAllBtn = new Button { Text = " Upgrade All " };
+        upgradeAllBtn.Pressed += () => ShowDeckConfirmation(
+            "Confirm Upgrade All",
+            "Are you sure you want to upgrade all upgradeable cards in your master deck?",
+            () => CardDirector.UpgradeAllCardsInDeck());
+        titleBox.AddChild(upgradeAllBtn);
+
+        var removeCursesBtn = new Button { Text = " Remove Curses/Statuses " };
+        removeCursesBtn.Pressed += () => ShowDeckConfirmation(
+            "Confirm Remove Curses/Statuses",
+            "Are you sure you want to remove all Curse and Status cards from your deck and combat piles?",
+            () => CardDirector.RemoveAllCursesAndStatuses());
+        titleBox.AddChild(removeCursesBtn);
 
         var refreshBtn = new Button { Text = " Refresh " };
         refreshBtn.Pressed += () => RefreshRealTimeCardTabs();
         titleBox.AddChild(refreshBtn);
-        vbox.AddChild(titleBox);
+        root.AddChild(titleBox);
+        root.AddChild(new HSeparator());
+
+        var scroll = new ScrollContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        root.AddChild(scroll);
 
         _deckGrid = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        vbox.AddChild(_deckGrid);
-        return scroll;
+        scroll.AddChild(_deckGrid);
+        return root;
     }
 
     private Control BuildHandSubTab()
     {
-        var scroll = new ScrollContainer { Name = "Hand", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        var vbox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        scroll.AddChild(vbox);
+        var root = new VBoxContainer { Name = "Hand", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
         _handTitleLabel = new Label { Text = "Combat Hand:", Modulate = new Color(0.4f, 0.9f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -555,18 +574,21 @@ public partial class ModSettingsDialog : CanvasLayer
         var refreshBtn = new Button { Text = " Refresh " };
         refreshBtn.Pressed += () => RefreshRealTimeCardTabs();
         titleBox.AddChild(refreshBtn);
-        vbox.AddChild(titleBox);
+        root.AddChild(titleBox);
+        root.AddChild(new HSeparator());
+
+        var scroll = new ScrollContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        root.AddChild(scroll);
 
         _handGrid = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        vbox.AddChild(_handGrid);
-        return scroll;
+        scroll.AddChild(_handGrid);
+        return root;
     }
 
     private Control BuildDrawPileSubTab()
     {
-        var scroll = new ScrollContainer { Name = "Draw Pile", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        var vbox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        scroll.AddChild(vbox);
+        var root = new VBoxContainer { Name = "Draw Pile", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
         _drawTitleLabel = new Label { Text = "Draw Pile:", Modulate = new Color(1f, 0.9f, 0.4f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -574,18 +596,21 @@ public partial class ModSettingsDialog : CanvasLayer
         var refreshBtn = new Button { Text = " Refresh " };
         refreshBtn.Pressed += () => RefreshRealTimeCardTabs();
         titleBox.AddChild(refreshBtn);
-        vbox.AddChild(titleBox);
+        root.AddChild(titleBox);
+        root.AddChild(new HSeparator());
+
+        var scroll = new ScrollContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        root.AddChild(scroll);
 
         _drawGrid = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        vbox.AddChild(_drawGrid);
-        return scroll;
+        scroll.AddChild(_drawGrid);
+        return root;
     }
 
     private Control BuildDiscardPileSubTab()
     {
-        var scroll = new ScrollContainer { Name = "Discard Pile", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        var vbox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        scroll.AddChild(vbox);
+        var root = new VBoxContainer { Name = "Discard Pile", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
         _discardTitleLabel = new Label { Text = "Discard Pile:", Modulate = new Color(1f, 0.4f, 0.4f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -593,18 +618,21 @@ public partial class ModSettingsDialog : CanvasLayer
         var refreshBtn = new Button { Text = " Refresh " };
         refreshBtn.Pressed += () => RefreshRealTimeCardTabs();
         titleBox.AddChild(refreshBtn);
-        vbox.AddChild(titleBox);
+        root.AddChild(titleBox);
+        root.AddChild(new HSeparator());
+
+        var scroll = new ScrollContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        root.AddChild(scroll);
 
         _discardGrid = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        vbox.AddChild(_discardGrid);
-        return scroll;
+        scroll.AddChild(_discardGrid);
+        return root;
     }
 
     private Control BuildExhaustPileSubTab()
     {
-        var scroll = new ScrollContainer { Name = "Exhaust Pile", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        var vbox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        scroll.AddChild(vbox);
+        var root = new VBoxContainer { Name = "Exhaust Pile", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
         _exhaustTitleLabel = new Label { Text = "Exhaust Pile:", Modulate = new Color(0.85f, 0.5f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -612,11 +640,15 @@ public partial class ModSettingsDialog : CanvasLayer
         var refreshBtn = new Button { Text = " Refresh " };
         refreshBtn.Pressed += () => RefreshRealTimeCardTabs();
         titleBox.AddChild(refreshBtn);
-        vbox.AddChild(titleBox);
+        root.AddChild(titleBox);
+        root.AddChild(new HSeparator());
+
+        var scroll = new ScrollContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        root.AddChild(scroll);
 
         _exhaustGrid = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        vbox.AddChild(_exhaustGrid);
-        return scroll;
+        scroll.AddChild(_exhaustGrid);
+        return root;
     }
 
     private void RefreshRealTimeCardTabs()
@@ -945,6 +977,8 @@ public partial class ModSettingsDialog : CanvasLayer
                 actionGrid.AddChild(attrBtn);
                 actionGrid.AddChild(enchBtn);
 
+                AddExtraCardRowActions(actionGrid, targetCard, duplicateToHand: false);
+
                 if (targetCard.Enchantment != null)
                 {
                     var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment from card" };
@@ -971,6 +1005,8 @@ public partial class ModSettingsDialog : CanvasLayer
                 var enchBtn = new Button { Text = "Enchant", TooltipText = "Apply custom enchantment" };
                 enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
                 actionGrid.AddChild(enchBtn);
+
+                AddExtraCardRowActions(actionGrid, targetCard, duplicateToHand: true);
 
                 if (targetCard.Enchantment != null)
                 {
@@ -1002,6 +1038,8 @@ public partial class ModSettingsDialog : CanvasLayer
                 actionGrid.AddChild(attrBtn);
                 actionGrid.AddChild(enchBtn);
 
+                AddExtraCardRowActions(actionGrid, targetCard, duplicateToHand: false);
+
                 if (targetCard.Enchantment != null)
                 {
                     var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment from card" };
@@ -1028,6 +1066,8 @@ public partial class ModSettingsDialog : CanvasLayer
                 var enchBtn = new Button { Text = "Enchant", TooltipText = "Apply custom enchantment" };
                 enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
                 actionGrid.AddChild(enchBtn);
+
+                AddExtraCardRowActions(actionGrid, targetCard, duplicateToHand: true);
 
                 if (targetCard.Enchantment != null)
                 {
@@ -1206,6 +1246,48 @@ public partial class ModSettingsDialog : CanvasLayer
 
         AddChild(dialog);
         dialog.PopupCentered();
+    }
+
+    private void ShowDeckConfirmation(string title, string dialogText, Action onConfirmed)
+    {
+        var confirm = new ConfirmationDialog { Title = title, DialogText = dialogText };
+        void Cleanup()
+        {
+            if (GodotObject.IsInstanceValid(confirm) && !confirm.IsQueuedForDeletion())
+            {
+                confirm.QueueFree();
+            }
+        }
+        confirm.Confirmed += () =>
+        {
+            onConfirmed();
+            RefreshRealTimeCardTabs();
+            Cleanup();
+        };
+        confirm.Canceled += Cleanup;
+        confirm.CloseRequested += Cleanup;
+        AddChild(confirm);
+        confirm.PopupCentered();
+    }
+
+    private void AddExtraCardRowActions(GridContainer actionGrid, MegaCrit.Sts2.Core.Models.CardModel targetCard, bool duplicateToHand)
+    {
+        var cost0Btn = new Button { Text = "Cost 0", TooltipText = "Set card energy cost to 0 for this combat" };
+        cost0Btn.Pressed += () => { CardDirector.SetCardCombatCost(targetCard, 0); RefreshRealTimeCardTabs(); };
+
+        var dupBtn = new Button
+        {
+            Text = "Dup",
+            TooltipText = duplicateToHand ? "Duplicate card into Combat Hand" : "Duplicate card into Master Deck"
+        };
+        dupBtn.Pressed += () => { CardDirector.DuplicateCard(targetCard, duplicateToHand); RefreshRealTimeCardTabs(); };
+
+        var transformBtn = new Button { Text = "Transform", TooltipText = "Transform into a random card" };
+        transformBtn.Pressed += () => { CardDirector.TransformCardRandom(targetCard); RefreshRealTimeCardTabs(); };
+
+        actionGrid.AddChild(cost0Btn);
+        actionGrid.AddChild(dupBtn);
+        actionGrid.AddChild(transformBtn);
     }
 
 }

@@ -2462,6 +2462,248 @@ public static partial class GameHelper
         return null;
     }
 
+    public sealed class OrbInfo
+    {
+        public string Id { get; }
+        public string DisplayName { get; }
+        public string Description { get; }
+        public string TypeName { get; }
+        public OrbModel? CanonicalInstance { get; }
+
+        public OrbInfo(string id, string displayName, string description, string typeName, OrbModel? canonicalInstance)
+        {
+            Id = id;
+            DisplayName = displayName;
+            Description = description;
+            TypeName = typeName;
+            CanonicalInstance = canonicalInstance;
+        }
+    }
+
+    private static List<OrbInfo>? _cachedOrbInfos;
+
+    public static List<OrbInfo> GetAllOrbInfos(bool forceRefresh = false)
+    {
+        if (!forceRefresh && _cachedOrbInfos != null && _cachedOrbInfos.Count > 0)
+        {
+            return _cachedOrbInfos;
+        }
+
+        ModLogger.Verbose("GameHelper", "GetAllOrbInfos: scanning ModelDb and assemblies for orbs...");
+        var dict = new Dictionary<string, OrbInfo>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            if (ModelDb.Orbs != null)
+            {
+                foreach (var orb in ModelDb.Orbs)
+                {
+                    if (orb == null) continue;
+                    string typeName = orb.GetType().Name;
+                    string entryId = orb.Id.Entry ?? ConvertPascalToScreamingSnake(typeName);
+                    string rawTitle = orb.Title?.GetFormattedText() ?? "";
+                    string title = !string.IsNullOrWhiteSpace(rawTitle) ? CleanBbCode(rawTitle) : FormatPascalOrSnakeToWords(typeName);
+                    string desc = "";
+                    try { desc = CleanBbCode(ResolveDynamicVariables(orb.Description?.GetFormattedText() ?? "", orb)); } catch { }
+
+                    dict[typeName] = new OrbInfo(entryId, title, desc, typeName, orb);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Debug($"ModelDb orb scan notice: {ex.Message}");
+        }
+
+        try
+        {
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type[] types;
+                try { types = asm.GetTypes(); }
+                catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t != null).ToArray()!; }
+
+                foreach (var t in types)
+                {
+                    if (t != null && !t.IsAbstract && typeof(OrbModel).IsAssignableFrom(t) &&
+                        t.Namespace?.Contains("Mocks") != true && !t.Name.Contains("Mock"))
+                    {
+                        if (!dict.ContainsKey(t.Name))
+                        {
+                            OrbModel? instance = null;
+                            try { instance = ModelDb.DebugOrb(t); } catch { }
+                            if (instance == null)
+                            {
+                                try { instance = Activator.CreateInstance(t) as OrbModel; } catch { }
+                            }
+                            string entryId = instance?.Id.Entry ?? ConvertPascalToScreamingSnake(t.Name);
+                            string rawTitle = instance?.Title?.GetFormattedText() ?? "";
+                            string title = !string.IsNullOrWhiteSpace(rawTitle) ? CleanBbCode(rawTitle) : FormatPascalOrSnakeToWords(t.Name);
+                            string desc = "";
+                            if (instance != null)
+                            {
+                                try { desc = CleanBbCode(ResolveDynamicVariables(instance.Description?.GetFormattedText() ?? "", instance)); } catch { }
+                            }
+                            dict[t.Name] = new OrbInfo(entryId, title, desc, t.Name, instance);
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error("Failed to scan assemblies for OrbModel types.", ex);
+        }
+
+        _cachedOrbInfos = dict.Values.OrderBy(o => o.DisplayName).ToList();
+        return _cachedOrbInfos;
+    }
+
+    public static OrbModel? FindCanonicalOrbModel(string idOrName)
+    {
+        if (string.IsNullOrWhiteSpace(idOrName)) return null;
+        string clean = idOrName.Trim();
+
+        var match = GetAllOrbInfos().FirstOrDefault(o =>
+            o.TypeName.Equals(clean, StringComparison.OrdinalIgnoreCase) ||
+            o.Id.Equals(clean, StringComparison.OrdinalIgnoreCase) ||
+            o.DisplayName.Equals(clean, StringComparison.OrdinalIgnoreCase) ||
+            o.TypeName.Replace("Orb", "").Equals(clean, StringComparison.OrdinalIgnoreCase));
+
+        if (match?.CanonicalInstance != null)
+        {
+            return match.CanonicalInstance;
+        }
+
+        try
+        {
+            var id = new ModelId("ORB", clean.ToUpperInvariant());
+            var found = ModelDb.GetByIdOrNull<OrbModel>(id);
+            if (found != null) return found;
+        }
+        catch { }
+
+        return null;
+    }
+
+    public sealed class EncounterInfo
+    {
+        public string Id { get; }
+        public string DisplayName { get; }
+        public string TypeName { get; }
+        public RoomType RoomType { get; }
+        public bool IsWeak { get; }
+        public EncounterModel? CanonicalInstance { get; }
+
+        public EncounterInfo(string id, string displayName, string typeName, RoomType roomType, bool isWeak, EncounterModel? canonicalInstance)
+        {
+            Id = id;
+            DisplayName = displayName;
+            TypeName = typeName;
+            RoomType = roomType;
+            IsWeak = isWeak;
+            CanonicalInstance = canonicalInstance;
+        }
+    }
+
+    private static List<EncounterInfo>? _cachedEncounterInfos;
+
+    public static List<EncounterInfo> GetAllEncounterInfos(bool forceRefresh = false)
+    {
+        if (!forceRefresh && _cachedEncounterInfos != null && _cachedEncounterInfos.Count > 0)
+        {
+            return _cachedEncounterInfos;
+        }
+
+        ModLogger.Verbose("GameHelper", "GetAllEncounterInfos: scanning ModelDb and assemblies for encounters...");
+        var dict = new Dictionary<string, EncounterInfo>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            if (ModelDb.AllEncounters != null)
+            {
+                foreach (var enc in ModelDb.AllEncounters)
+                {
+                    if (enc == null) continue;
+                    string typeName = enc.GetType().Name;
+                    if (typeName.Contains("Deprecated") || typeName.Contains("Mock")) continue;
+                    string entryId = enc.Id.Entry ?? ConvertPascalToScreamingSnake(typeName);
+                    string rawTitle = "";
+                    try { rawTitle = enc.Title?.GetFormattedText() ?? ""; } catch { }
+                    string title = !string.IsNullOrWhiteSpace(rawTitle) ? CleanBbCode(rawTitle) : FormatPascalOrSnakeToWords(typeName);
+                    dict[typeName] = new EncounterInfo(entryId, title, typeName, enc.RoomType, enc.IsWeak, enc);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Debug($"ModelDb encounter scan notice: {ex.Message}");
+        }
+
+        try
+        {
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type[] types;
+                try { types = asm.GetTypes(); }
+                catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t != null).ToArray()!; }
+
+                foreach (var t in types)
+                {
+                    if (t != null && !t.IsAbstract && typeof(EncounterModel).IsAssignableFrom(t) &&
+                        t.Namespace?.Contains("Mocks") != true && !t.Name.Contains("Mock") && !t.Name.Contains("Deprecated"))
+                    {
+                        if (!dict.ContainsKey(t.Name))
+                        {
+                            EncounterModel? instance = null;
+                            try { instance = Activator.CreateInstance(t) as EncounterModel; } catch { }
+                            string entryId = instance?.Id.Entry ?? ModelDb.GetEntry(t) ?? ConvertPascalToScreamingSnake(t.Name);
+                            string rawTitle = "";
+                            try { rawTitle = instance?.Title?.GetFormattedText() ?? ""; } catch { }
+                            string title = !string.IsNullOrWhiteSpace(rawTitle) ? CleanBbCode(rawTitle) : FormatPascalOrSnakeToWords(t.Name);
+                            RoomType roomType = instance?.RoomType ?? RoomType.Monster;
+                            bool isWeak = instance?.IsWeak ?? false;
+                            dict[t.Name] = new EncounterInfo(entryId, title, t.Name, roomType, isWeak, instance);
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error("Failed to scan assemblies for EncounterModel types.", ex);
+        }
+
+        _cachedEncounterInfos = dict.Values.OrderBy(e => e.RoomType).ThenBy(e => e.DisplayName).ToList();
+        return _cachedEncounterInfos;
+    }
+
+    public static EncounterModel? FindCanonicalEncounterModel(string idOrName)
+    {
+        if (string.IsNullOrWhiteSpace(idOrName)) return null;
+        string clean = idOrName.Trim();
+
+        var match = GetAllEncounterInfos().FirstOrDefault(e =>
+            e.TypeName.Equals(clean, StringComparison.OrdinalIgnoreCase) ||
+            e.Id.Equals(clean, StringComparison.OrdinalIgnoreCase) ||
+            e.DisplayName.Equals(clean, StringComparison.OrdinalIgnoreCase));
+
+        if (match?.CanonicalInstance != null)
+        {
+            return match.CanonicalInstance;
+        }
+
+        try
+        {
+            var id = new ModelId("ENCOUNTER", clean.ToUpperInvariant());
+            var found = ModelDb.GetByIdOrNull<EncounterModel>(id);
+            if (found != null) return found;
+        }
+        catch { }
+
+        return null;
+    }
+
     public static RelicModel? CreateRelicForPlayer(RelicModel canonical, Player? player = null)
     {
         if (canonical == null) return null;

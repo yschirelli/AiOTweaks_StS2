@@ -68,6 +68,21 @@ public sealed class GeneralConfig
 
     [JsonPropertyName("quickOpenShopKey")]
     public string QuickOpenShopKey { get; set; } = "";
+
+    [JsonPropertyName("quickInfiniteEnergyKey")]
+    public string QuickInfiniteEnergyKey { get; set; } = "";
+
+    [JsonPropertyName("quickOneHitKillKey")]
+    public string QuickOneHitKillKey { get; set; } = "";
+
+    [JsonPropertyName("quickFreeMapNavKey")]
+    public string QuickFreeMapNavKey { get; set; } = "";
+
+    [JsonPropertyName("quickEndTurnKey")]
+    public string QuickEndTurnKey { get; set; } = "";
+
+    [JsonPropertyName("quickGameSpeedKey")]
+    public string QuickGameSpeedKey { get; set; } = "";
 }
 
 public sealed class PreRunTweaksConfig
@@ -132,6 +147,54 @@ public sealed class PreRunTweaksConfig
     [JsonPropertyName("freeMapNavigation")]
     public bool FreeMapNavigation { get; set; } = false;
 
+    [JsonPropertyName("orbValueMultiplier")]
+    public float OrbValueMultiplier { get; set; } = 1.0f;
+
+    [JsonPropertyName("bonusOrbPassiveTriggers")]
+    public int BonusOrbPassiveTriggers { get; set; } = 0;
+
+    [JsonPropertyName("summonAmountMultiplier")]
+    public float SummonAmountMultiplier { get; set; } = 1.0f;
+
+    [JsonPropertyName("bonusCardPlayCount")]
+    public int BonusCardPlayCount { get; set; } = 0;
+
+    [JsonPropertyName("bonusXValue")]
+    public int BonusXValue { get; set; } = 0;
+
+    [JsonPropertyName("restSiteHealMultiplier")]
+    public float RestSiteHealMultiplier { get; set; } = 1.0f;
+
+    [JsonPropertyName("cardUpgradeChanceMultiplier")]
+    public float CardUpgradeChanceMultiplier { get; set; } = 1.0f;
+
+    [JsonPropertyName("guaranteedPotionDrops")]
+    public bool GuaranteedPotionDrops { get; set; } = false;
+
+    private int _cardRewardPickCount = 1;
+
+    [JsonPropertyName("cardRewardPickCount")]
+    public int CardRewardPickCount
+    {
+        get => Math.Clamp(_cardRewardPickCount, 1, 5);
+        set => _cardRewardPickCount = Math.Clamp(value, 1, 5);
+    }
+
+    [JsonPropertyName("unlimitedShopCardRemoval")]
+    public bool UnlimitedShopCardRemoval { get; set; } = false;
+
+    [JsonPropertyName("autoRefillShop")]
+    public bool AutoRefillShop { get; set; } = false;
+
+    private float _gameSpeedMultiplier = 1.0f;
+
+    [JsonPropertyName("gameSpeedMultiplier")]
+    public float GameSpeedMultiplier
+    {
+        get => Math.Clamp(_gameSpeedMultiplier, 0.5f, 4.0f);
+        set => _gameSpeedMultiplier = Math.Clamp(value, 0.5f, 4.0f);
+    }
+
     [JsonPropertyName("endlessMode")]
     public EndlessModeConfig EndlessMode { get; set; } = new();
 
@@ -160,6 +223,18 @@ public sealed class PreRunTweaksConfig
             AllowMultipleRelics = AllowMultipleRelics,
             PotionSlots = PotionSlots,
             FreeMapNavigation = FreeMapNavigation,
+            OrbValueMultiplier = OrbValueMultiplier,
+            BonusOrbPassiveTriggers = BonusOrbPassiveTriggers,
+            SummonAmountMultiplier = SummonAmountMultiplier,
+            BonusCardPlayCount = BonusCardPlayCount,
+            BonusXValue = BonusXValue,
+            RestSiteHealMultiplier = RestSiteHealMultiplier,
+            CardUpgradeChanceMultiplier = CardUpgradeChanceMultiplier,
+            GuaranteedPotionDrops = GuaranteedPotionDrops,
+            CardRewardPickCount = CardRewardPickCount,
+            UnlimitedShopCardRemoval = UnlimitedShopCardRemoval,
+            AutoRefillShop = AutoRefillShop,
+            GameSpeedMultiplier = GameSpeedMultiplier,
             EndlessMode = new EndlessModeConfig
             {
                 Enabled = EndlessMode?.Enabled ?? false,
@@ -213,7 +288,18 @@ public sealed class PreRunTweaksConfig
                Math.Abs(EnemyDamageMultiplier - 1.0f) > 0.001f ||
                Math.Abs(EnemyDefendMultiplier - 1.0f) > 0.001f ||
                PotionSlots != 3 ||
-               AllowMultipleRelics;
+               AllowMultipleRelics ||
+               Math.Abs(OrbValueMultiplier - 1.0f) > 0.001f ||
+               BonusOrbPassiveTriggers != 0 ||
+               Math.Abs(SummonAmountMultiplier - 1.0f) > 0.001f ||
+               BonusCardPlayCount != 0 ||
+               BonusXValue != 0 ||
+               Math.Abs(RestSiteHealMultiplier - 1.0f) > 0.001f ||
+               Math.Abs(CardUpgradeChanceMultiplier - 1.0f) > 0.001f ||
+               GuaranteedPotionDrops ||
+               CardRewardPickCount != 1 ||
+               UnlimitedShopCardRemoval ||
+               AutoRefillShop;
     }
 }
 
@@ -266,6 +352,35 @@ public sealed class CombatSandboxConfig
 
     [JsonPropertyName("noCardExhaust")]
     public bool NoCardExhaust { get; set; } = false;
+
+    [JsonPropertyName("infiniteStars")]
+    public bool InfiniteStars { get; set; } = false;
+
+    [JsonPropertyName("keepBlockBetweenTurns")]
+    public bool KeepBlockBetweenTurns { get; set; } = false;
+
+    [JsonPropertyName("noEtherealExhaust")]
+    public bool NoEtherealExhaust { get; set; } = false;
+
+    [JsonPropertyName("noCardAfflictions")]
+    public bool NoCardAfflictions { get; set; } = false;
+
+    public CombatSandboxConfig Clone()
+    {
+        return new CombatSandboxConfig
+        {
+            GodMode = GodMode,
+            InfiniteEnergy = InfiniteEnergy,
+            OneHitKill = OneHitKill,
+            BonusDrawPerTurn = BonusDrawPerTurn,
+            InfinitePotions = InfinitePotions,
+            NoCardExhaust = NoCardExhaust,
+            InfiniteStars = InfiniteStars,
+            KeepBlockBetweenTurns = KeepBlockBetweenTurns,
+            NoEtherealExhaust = NoEtherealExhaust,
+            NoCardAfflictions = NoCardAfflictions
+        };
+    }
 }
 
 public sealed class UIConfig

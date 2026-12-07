@@ -1,11 +1,13 @@
 using System;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using AIOTweaks.Core;
 using AIOTweaks.Core.Config;
 using AIOTweaks.Core.Logging;
 using AIOTweaks.Core.State;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
@@ -206,6 +208,146 @@ public static class EconomyHooks
             ModLogger.Info($"EconomyHook: Shop Price {basePrice} -> Discounted {modified} (x{discountMult:F2})");
         }
         return modified;
+    }
+
+    private static readonly ConditionalWeakTable<CardReward, StrongBox<int>> CardRewardPickCounts = new();
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ModifyRestSiteHealAmount))]
+    public static class HookModifyRestSiteHealAmountPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(Creature? creature, ref decimal __result)
+        {
+            try
+            {
+                if (creature?.IsPlayer == true)
+                {
+                    float mult = RunTweaksSaveManager.GetEffectivePreRunTweaks().RestSiteHealMultiplier;
+                    __result = ModMath.ComputeRestSiteHeal(__result, mult);
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookModifyRestSiteHealAmountPatch notice: {ex.Message}");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ModifyCardRewardUpgradeOdds))]
+    public static class HookModifyCardRewardUpgradeOddsPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(ref decimal __result)
+        {
+            try
+            {
+                float mult = RunTweaksSaveManager.GetEffectivePreRunTweaks().CardUpgradeChanceMultiplier;
+                __result = ModMath.ComputeCardUpgradeOdds(__result, mult);
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookModifyCardRewardUpgradeOddsPatch notice: {ex.Message}");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ShouldForcePotionReward))]
+    public static class HookShouldForcePotionRewardPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(ref bool __result)
+        {
+            try
+            {
+                if (RunTweaksSaveManager.GetEffectivePreRunTweaks().GuaranteedPotionDrops)
+                {
+                    __result = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookShouldForcePotionRewardPatch notice: {ex.Message}");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ShouldAllowSelectingMoreCardRewards))]
+    public static class HookShouldAllowSelectingMoreCardRewardsPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(CardReward? reward, ref bool __result)
+        {
+            try
+            {
+                int pickCount = RunTweaksSaveManager.GetEffectivePreRunTweaks().CardRewardPickCount;
+                if (pickCount <= 1 || reward == null)
+                {
+                    return;
+                }
+
+                var picks = CardRewardPickCounts.GetOrCreateValue(reward);
+                picks.Value++;
+                int remainingBeforeRemoval = reward.Cards?.Count() ?? 0;
+                if (picks.Value < pickCount && remainingBeforeRemoval > 1)
+                {
+                    __result = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookShouldAllowSelectingMoreCardRewardsPatch notice: {ex.Message}");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ShouldAllowMerchantCardRemoval))]
+    public static class HookShouldAllowMerchantCardRemovalPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(ref bool __result)
+        {
+            try
+            {
+                if (RunTweaksSaveManager.GetEffectivePreRunTweaks().UnlimitedShopCardRemoval)
+                {
+                    __result = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookShouldAllowMerchantCardRemovalPatch notice: {ex.Message}");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MerchantCardRemovalEntry), nameof(MerchantCardRemovalEntry.SetUsed))]
+    public static class MerchantCardRemovalEntrySetUsedPatch
+    {
+        [HarmonyPrefix]
+        public static bool Prefix()
+        {
+            return !RunTweaksSaveManager.GetEffectivePreRunTweaks().UnlimitedShopCardRemoval;
+        }
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ShouldRefillMerchantEntry))]
+    public static class HookShouldRefillMerchantEntryPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(ref bool __result)
+        {
+            try
+            {
+                if (RunTweaksSaveManager.GetEffectivePreRunTweaks().AutoRefillShop)
+                {
+                    __result = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookShouldRefillMerchantEntryPatch notice: {ex.Message}");
+            }
+        }
     }
 }
 

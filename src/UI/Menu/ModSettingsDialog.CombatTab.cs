@@ -15,6 +15,9 @@ namespace AIOTweaks.UI.Menu;
 
 public partial class ModSettingsDialog : CanvasLayer
 {
+    private SpinBox? _enemyHpBlockAmountSpin;
+    private OptionButton? _orbSelectOption;
+
     private Control BuildCombatSandboxTab()
     {
         var combatRoot = new VBoxContainer { Name = "Combat Sandbox", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
@@ -25,6 +28,8 @@ public partial class ModSettingsDialog : CanvasLayer
         subTabs.AddChild(BuildCombatCheatsSubTab());
         subTabs.AddChild(BuildPlayerStatusSubTab());
         subTabs.AddChild(BuildEnemyStatusSubTab());
+
+        AttachTabAnimations(subTabs, new Color(1f, 0.5f, 0.4f, 0.95f));
 
         subTabs.TabChanged += (subTabIdx) => RefreshRealTimeStatusTabs();
 
@@ -79,6 +84,22 @@ public partial class ModSettingsDialog : CanvasLayer
         _noExhaustCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.NoCardExhaustEnabled = val; ConfigManager.SaveConfig(); };
         cheatsGrid.AddChild(_noExhaustCheck);
 
+        _infStarsCheck = new CheckBox { Text = " Infinite Stars (Star-cost cards do not drain stars)" };
+        _infStarsCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.InfiniteStarsEnabled = val; ConfigManager.SaveConfig(); };
+        cheatsGrid.AddChild(_infStarsCheck);
+
+        _keepBlockCheck = new CheckBox { Text = " Keep Block Between Turns (Block persists across turns)" };
+        _keepBlockCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.KeepBlockEnabled = val; ConfigManager.SaveConfig(); };
+        cheatsGrid.AddChild(_keepBlockCheck);
+
+        _noEtherealExhaustCheck = new CheckBox { Text = " No Ethereal Exhaust (Ethereal cards stay in hand)" };
+        _noEtherealExhaustCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.NoEtherealExhaustEnabled = val; ConfigManager.SaveConfig(); };
+        cheatsGrid.AddChild(_noEtherealExhaustCheck);
+
+        _noCardAfflictionsCheck = new CheckBox { Text = " No Card Afflictions (Block enemy card afflictions)" };
+        _noCardAfflictionsCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.NoCardAfflictionsEnabled = val; ConfigManager.SaveConfig(); };
+        cheatsGrid.AddChild(_noCardAfflictionsCheck);
+
         var drawRow = new HBoxContainer();
         drawRow.AddChild(new Label { Text = "Bonus Card Draw per Turn: ", CustomMinimumSize = new Vector2(200, 0) });
         _bonusDrawSpin = new SpinBox { MinValue = 0, MaxValue = 10, Value = 0 }.MakeNumericOnly();
@@ -123,7 +144,98 @@ public partial class ModSettingsDialog : CanvasLayer
         actionGrid.AddChild(killAllBtn);
         actionGrid.AddChild(draw3Btn);
         actionGrid.AddChild(energy3Btn);
+
+        var endTurnBtn = new Button
+        {
+            Text = " End Turn ",
+            CustomMinimumSize = new Vector2(180, 38)
+        };
+        endTurnBtn.Pressed += CombatDirector.EndTurn;
+        actionGrid.AddChild(endTurnBtn);
+
+        var stars3Btn = new Button
+        {
+            Text = " +3 Stars ",
+            CustomMinimumSize = new Vector2(180, 38)
+        };
+        stars3Btn.Pressed += () => CombatDirector.AddStars(3);
+        actionGrid.AddChild(stars3Btn);
+
+        var block10Btn = new Button
+        {
+            Text = " +10 Block ",
+            CustomMinimumSize = new Vector2(180, 38)
+        };
+        block10Btn.Pressed += () =>
+        {
+            var player = GameHelper.GetActivePlayer();
+            if (player?.Creature != null)
+            {
+                CombatDirector.AddBlock(player.Creature, 10);
+            }
+        };
+        actionGrid.AddChild(block10Btn);
+
+        var orbSlotBtn = new Button
+        {
+            Text = " +1 Orb Slot ",
+            CustomMinimumSize = new Vector2(180, 38)
+        };
+        orbSlotBtn.Pressed += () => CombatDirector.AddOrbSlots(1);
+        actionGrid.AddChild(orbSlotBtn);
+
+        var evokeOrbBtn = new Button
+        {
+            Text = " Evoke Orb ",
+            CustomMinimumSize = new Vector2(180, 38)
+        };
+        evokeOrbBtn.Pressed += () => CombatDirector.EvokeNextOrb();
+        actionGrid.AddChild(evokeOrbBtn);
+
+        var summonOstyBtn = new Button
+        {
+            Text = " Summon Osty +10 ",
+            CustomMinimumSize = new Vector2(180, 38)
+        };
+        summonOstyBtn.Pressed += () => CombatDirector.SummonOsty(10);
+        actionGrid.AddChild(summonOstyBtn);
+
         actionsBox.AddChild(actionGrid);
+
+        var orbRow = new HBoxContainer();
+        orbRow.AddThemeConstantOverride("separation", 10);
+        orbRow.AddChild(new Label { Text = "Orb Type: ", CustomMinimumSize = new Vector2(85, 0) });
+
+        _orbSelectOption = new OptionButton { CustomMinimumSize = new Vector2(220, 34), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        var allOrbs = GameHelper.GetAllOrbInfos();
+        for (int i = 0; i < allOrbs.Count; i++)
+        {
+            var orb = allOrbs[i];
+            _orbSelectOption.AddItem(orb.DisplayName, i);
+            _orbSelectOption.SetItemMetadata(i, orb.Id);
+            if (!string.IsNullOrEmpty(orb.Description))
+            {
+                _orbSelectOption.SetItemTooltip(i, orb.Description);
+            }
+        }
+        orbRow.AddChild(_orbSelectOption);
+
+        var channelOrbBtn = new Button
+        {
+            Text = " Channel Orb ",
+            CustomMinimumSize = new Vector2(160, 34)
+        };
+        channelOrbBtn.Pressed += () =>
+        {
+            if (_orbSelectOption == null || _orbSelectOption.ItemCount == 0 || _orbSelectOption.Selected < 0) return;
+            string orbId = _orbSelectOption.GetItemMetadata(_orbSelectOption.Selected).AsString();
+            if (!string.IsNullOrEmpty(orbId))
+            {
+                CombatDirector.ChannelOrb(orbId);
+            }
+        };
+        orbRow.AddChild(channelOrbBtn);
+        actionsBox.AddChild(orbRow);
 
         rootVbox.AddChild(CreateSectionCard("Immediate Combat Actions", actionsBox, new Color(1f, 0.75f, 0.3f)));
 
@@ -186,7 +298,8 @@ public partial class ModSettingsDialog : CanvasLayer
         var searchInput = new LineEdit
         {
             PlaceholderText = "Search status effects (e.g. 'Weak', 'Frail', 'Vulnerable', 'Strength', 'Dexterity', 'Poison')...",
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClearButtonEnabled = true
         };
         filterRow.AddChild(searchInput);
 
@@ -204,6 +317,13 @@ public partial class ModSettingsDialog : CanvasLayer
 
         applyBox.AddChild(filterRow);
 
+        var statusScroll = new ScrollContainer
+        {
+            CustomMinimumSize = new Vector2(0, 260),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        applyBox.AddChild(statusScroll);
+
         var grid = new GridContainer
         {
             Columns = 4,
@@ -211,7 +331,7 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         grid.AddThemeConstantOverride("h_separation", 8);
         grid.AddThemeConstantOverride("v_separation", 8);
-        applyBox.AddChild(grid);
+        statusScroll.AddChild(grid);
 
         _availablePlayerStatusEntries.Clear();
         var allPowers = GameHelper.GetAllPowerInfos();
@@ -435,6 +555,46 @@ public partial class ModSettingsDialog : CanvasLayer
         topBar.AddChild(clearAllEnemyPowersBtn);
         activeBox.AddChild(topBar);
 
+        var hpBlockBar = new HBoxContainer();
+        hpBlockBar.AddThemeConstantOverride("separation", 8);
+        hpBlockBar.AddChild(new Label { Text = "HP / Block Amount: ", CustomMinimumSize = new Vector2(130, 0) });
+        _enemyHpBlockAmountSpin = new SpinBox { MinValue = 0, MaxValue = 99999, Step = 10, Value = 20, CustomMinimumSize = new Vector2(110, 0) }.MakeNumericOnly();
+        hpBlockBar.AddChild(_enemyHpBlockAmountSpin);
+
+        var setHpBtn = new Button { Text = " Set HP ", CustomMinimumSize = new Vector2(90, 30) };
+        setHpBtn.Pressed += () => ApplyToTargetedEnemies(enemy =>
+        {
+            int amt = _enemyHpBlockAmountSpin != null ? (int)_enemyHpBlockAmountSpin.Value : 1;
+            CombatDirector.SetEnemyHp(enemy, amt);
+        });
+        hpBlockBar.AddChild(setHpBtn);
+
+        var dmgEnemyBtn = new Button { Text = " Damage ", CustomMinimumSize = new Vector2(95, 30) };
+        dmgEnemyBtn.Pressed += () => ApplyToTargetedEnemies(enemy =>
+        {
+            int amt = _enemyHpBlockAmountSpin != null ? (int)_enemyHpBlockAmountSpin.Value : 0;
+            if (amt > 0) CombatDirector.DamageEnemy(enemy, amt);
+        });
+        hpBlockBar.AddChild(dmgEnemyBtn);
+
+        var healEnemyBtn = new Button { Text = " Heal ", CustomMinimumSize = new Vector2(85, 30) };
+        healEnemyBtn.Pressed += () => ApplyToTargetedEnemies(enemy =>
+        {
+            int amt = _enemyHpBlockAmountSpin != null ? (int)_enemyHpBlockAmountSpin.Value : 0;
+            if (amt > 0) CombatDirector.HealEnemy(enemy, amt);
+        });
+        hpBlockBar.AddChild(healEnemyBtn);
+
+        var addBlockEnemyBtn = new Button { Text = " +Block ", CustomMinimumSize = new Vector2(90, 30) };
+        addBlockEnemyBtn.Pressed += () => ApplyToTargetedEnemies(enemy =>
+        {
+            int amt = _enemyHpBlockAmountSpin != null ? (int)_enemyHpBlockAmountSpin.Value : 0;
+            if (amt > 0) CombatDirector.AddBlock(enemy, amt);
+        });
+        hpBlockBar.AddChild(addBlockEnemyBtn);
+
+        activeBox.AddChild(hpBlockBar);
+
         _enemyStatusNoticeLabel = new Label
         {
             Text = "Note: Active combat enemies will be listed here during battle encounters.",
@@ -463,7 +623,8 @@ public partial class ModSettingsDialog : CanvasLayer
         var searchInput = new LineEdit
         {
             PlaceholderText = "Search status effects to inflict on enemy (e.g. 'Weak', 'Vulnerable', 'Poison', 'Frail')...",
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClearButtonEnabled = true
         };
         filterRow.AddChild(searchInput);
 
@@ -481,6 +642,13 @@ public partial class ModSettingsDialog : CanvasLayer
 
         applyBox.AddChild(filterRow);
 
+        var statusScroll = new ScrollContainer
+        {
+            CustomMinimumSize = new Vector2(0, 260),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        applyBox.AddChild(statusScroll);
+
         var grid = new GridContainer
         {
             Columns = 4,
@@ -488,7 +656,7 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         grid.AddThemeConstantOverride("h_separation", 8);
         grid.AddThemeConstantOverride("v_separation", 8);
-        applyBox.AddChild(grid);
+        statusScroll.AddChild(grid);
 
         _availableEnemyStatusEntries.Clear();
         var allPowers = GameHelper.GetAllPowerInfos();
@@ -989,6 +1157,41 @@ public partial class ModSettingsDialog : CanvasLayer
         {
             ModLogger.Error("RefreshEnemyActiveStatusesGrid error", ex);
         }
+    }
+
+    private void ApplyToTargetedEnemies(Action<MegaCrit.Sts2.Core.Entities.Creatures.Creature> action)
+    {
+        var enemies = GameHelper.GetActiveCombatEnemies();
+        if (enemies == null || enemies.Count == 0)
+        {
+            ModLogger.Warn("No active combat enemies targeted.");
+            return;
+        }
+
+        int selected = _enemyOptionButton?.Selected ?? 0;
+        if (selected <= 0)
+        {
+            foreach (var enemy in enemies)
+            {
+                if (enemy != null && !enemy.IsDead)
+                {
+                    action(enemy);
+                }
+            }
+        }
+        else
+        {
+            int enemyIdx = selected - 1;
+            if (enemyIdx >= 0 && enemyIdx < enemies.Count)
+            {
+                var target = enemies[enemyIdx];
+                if (target != null && !target.IsDead)
+                {
+                    action(target);
+                }
+            }
+        }
+        RefreshRealTimeStatusTabs();
     }
 
 }

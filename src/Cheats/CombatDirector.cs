@@ -4,6 +4,11 @@ using AIOTweaks.Core;
 using AIOTweaks.Core.Config;
 using AIOTweaks.Core.Logging;
 using AIOTweaks.Core.State;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.ValueProps;
 
 namespace AIOTweaks.Cheats;
@@ -45,6 +50,35 @@ public static class CombatDirector
         ModLogger.Verbose("CombatDirector", $"ToggleOneHitKill: {currentState} -> {newState}");
         ModLogger.Info($"One Hit Kill: {(newState ? "ENABLED" : "DISABLED")}");
     }
+
+    private static void ToggleSandboxFlag(string label, Func<bool> getter, Action<bool> setter)
+    {
+        bool currentState = getter();
+        bool newState = !currentState;
+        setter(newState);
+        ConfigManager.SaveConfig();
+
+        ModLogger.Verbose("CombatDirector", $"{label}: {currentState} -> {newState}");
+        ModLogger.Info($"{label}: {(newState ? "ENABLED" : "DISABLED")}");
+    }
+
+    public static void ToggleInfinitePotions() =>
+        ToggleSandboxFlag("Infinite Potions", () => RuntimeStateManager.InfinitePotionsEnabled, v => RuntimeStateManager.InfinitePotionsEnabled = v);
+
+    public static void ToggleNoCardExhaust() =>
+        ToggleSandboxFlag("No Card Exhaust", () => RuntimeStateManager.NoCardExhaustEnabled, v => RuntimeStateManager.NoCardExhaustEnabled = v);
+
+    public static void ToggleInfiniteStars() =>
+        ToggleSandboxFlag("Infinite Stars", () => RuntimeStateManager.InfiniteStarsEnabled, v => RuntimeStateManager.InfiniteStarsEnabled = v);
+
+    public static void ToggleKeepBlock() =>
+        ToggleSandboxFlag("Keep Block Between Turns", () => RuntimeStateManager.KeepBlockEnabled, v => RuntimeStateManager.KeepBlockEnabled = v);
+
+    public static void ToggleNoEtherealExhaust() =>
+        ToggleSandboxFlag("No Ethereal Exhaust", () => RuntimeStateManager.NoEtherealExhaustEnabled, v => RuntimeStateManager.NoEtherealExhaustEnabled = v);
+
+    public static void ToggleNoCardAfflictions() =>
+        ToggleSandboxFlag("No Card Afflictions", () => RuntimeStateManager.NoCardAfflictionsEnabled, v => RuntimeStateManager.NoCardAfflictionsEnabled = v);
 
     public static void KillAllEnemies()
     {
@@ -156,5 +190,241 @@ public static class CombatDirector
     public static void RefreshCombatIntents()
     {
         GameHelper.RefreshCombatIntents();
+    }
+
+    public static bool AddStars(int amount)
+    {
+        if (amount == 0) return false;
+        try
+        {
+            var player = GameHelper.GetActivePlayer();
+            if (player?.PlayerCombatState != null)
+            {
+                if (amount > 0)
+                {
+                    TaskHelper.RunSafely(PlayerCmd.GainStars(amount, player));
+                }
+                else
+                {
+                    TaskHelper.RunSafely(PlayerCmd.LoseStars(-amount, player));
+                }
+                ModLogger.Info($"Adjusted player Stars by {amount}.");
+                return true;
+            }
+
+            GameHelper.ExecuteConsoleCommand($"stars {amount}");
+            ModLogger.Info($"Dispatched 'stars {amount}' via DevConsole fallback.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to adjust stars by {amount}", ex);
+            return false;
+        }
+    }
+
+    public static bool AddBlock(Creature target, int amount)
+    {
+        if (target == null || target.IsDead || amount <= 0) return false;
+        try
+        {
+            TaskHelper.RunSafely(CreatureCmd.GainBlock(target, amount, ValueProp.Unpowered, null, false));
+            GameHelper.RefreshHealthUi(target);
+            ModLogger.Info($"Added {amount} Block to {(target.IsPlayer ? "Player" : target.Monster?.Id.Entry ?? target.GetType().Name)}.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to add {amount} block", ex);
+            return false;
+        }
+    }
+
+    public static bool SetEnemyHp(Creature enemy, int hp)
+    {
+        if (enemy == null || enemy.IsDead) return false;
+        try
+        {
+            if (hp <= 0)
+            {
+                KillEnemy(enemy);
+                return true;
+            }
+
+            int newMax = Math.Max(enemy.MaxHp, hp);
+            GameHelper.SetCreatureHealthExact(enemy, hp, newMax);
+            GameHelper.RefreshCombatIntents();
+            ModLogger.Info($"Set enemy '{enemy.Monster?.Id.Entry ?? enemy.GetType().Name}' HP to {hp}/{newMax}.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to set enemy HP to {hp}", ex);
+            return false;
+        }
+    }
+
+    public static bool DamageEnemy(Creature enemy, int amount)
+    {
+        if (enemy == null || enemy.IsDead || amount <= 0) return false;
+        try
+        {
+            TaskHelper.RunSafely(DamageEnemyAsync(enemy, amount));
+            ModLogger.Info($"Dealt {amount} damage to enemy '{enemy.Monster?.Id.Entry ?? enemy.GetType().Name}'.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to damage enemy by {amount}", ex);
+            return false;
+        }
+    }
+
+    private static async System.Threading.Tasks.Task DamageEnemyAsync(Creature enemy, int amount)
+    {
+        try
+        {
+            var dealer = GameHelper.GetActivePlayer()?.Creature;
+            await CreatureCmd.Damage(new BlockingPlayerChoiceContext(), enemy, amount, ValueProp.Unpowered, dealer, null, null);
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Debug($"CreatureCmd.Damage fallback in DamageEnemyAsync: {ex.Message}");
+            GameHelper.LoseHpInternal(enemy, amount);
+        }
+
+        GameHelper.RefreshHealthUi(enemy);
+        if (CombatManager.Instance != null && CombatManager.Instance.IsInProgress && !CombatManager.Instance.IsOverOrEnding)
+        {
+            await CombatManager.Instance.CheckWinCondition();
+        }
+    }
+
+    public static bool HealEnemy(Creature enemy, int amount)
+    {
+        if (enemy == null || enemy.IsDead || amount <= 0) return false;
+        try
+        {
+            GameHelper.ModifyCreatureHealth(enemy, amount);
+            ModLogger.Info($"Healed enemy '{enemy.Monster?.Id.Entry ?? enemy.GetType().Name}' for {amount} HP.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to heal enemy by {amount}", ex);
+            return false;
+        }
+    }
+
+    public static bool AddOrbSlots(int amount)
+    {
+        if (amount == 0) return false;
+        try
+        {
+            var player = GameHelper.GetActivePlayer();
+            if (player?.PlayerCombatState?.OrbQueue == null)
+            {
+                ModLogger.Warn("AddOrbSlots: Player not in combat or OrbQueue unavailable.");
+                return false;
+            }
+
+            if (amount > 0)
+            {
+                TaskHelper.RunSafely(OrbCmd.AddSlots(player, amount));
+            }
+            else
+            {
+                OrbCmd.RemoveSlots(player, -amount);
+            }
+
+            ModLogger.Info($"Adjusted player Orb slots by {amount}.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to adjust orb slots by {amount}", ex);
+            return false;
+        }
+    }
+
+    public static bool ChannelOrb(string orbId)
+    {
+        if (string.IsNullOrWhiteSpace(orbId)) return false;
+        try
+        {
+            var player = GameHelper.GetActivePlayer();
+            if (player?.PlayerCombatState?.OrbQueue == null)
+            {
+                ModLogger.Warn("ChannelOrb: Player not in combat or OrbQueue unavailable.");
+                return false;
+            }
+
+            var canonical = GameHelper.FindCanonicalOrbModel(orbId);
+            if (canonical == null)
+            {
+                ModLogger.Warn($"ChannelOrb: Orb '{orbId}' not found.");
+                return false;
+            }
+
+            var mutable = canonical.ToMutable();
+            if (mutable == null)
+            {
+                return false;
+            }
+
+            TaskHelper.RunSafely(OrbCmd.Channel(new BlockingPlayerChoiceContext(), mutable, player));
+            ModLogger.Info($"Channeled orb '{canonical.GetType().Name}'.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to channel orb '{orbId}'", ex);
+            return false;
+        }
+    }
+
+    public static bool EvokeNextOrb()
+    {
+        try
+        {
+            var player = GameHelper.GetActivePlayer();
+            if (player?.PlayerCombatState?.OrbQueue == null || player.PlayerCombatState.OrbQueue.Orbs.Count == 0)
+            {
+                ModLogger.Warn("EvokeNextOrb: No channeled orbs to evoke.");
+                return false;
+            }
+
+            TaskHelper.RunSafely(OrbCmd.EvokeNext(new BlockingPlayerChoiceContext(), player, true));
+            ModLogger.Info("Evoked next orb.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error("Failed to evoke next orb", ex);
+            return false;
+        }
+    }
+
+    public static bool SummonOsty(int amount)
+    {
+        if (amount <= 0) return false;
+        try
+        {
+            var player = GameHelper.GetActivePlayer();
+            if (player?.PlayerCombatState == null)
+            {
+                ModLogger.Warn("SummonOsty: Player not in combat.");
+                return false;
+            }
+
+            TaskHelper.RunSafely(OstyCmd.Summon(new BlockingPlayerChoiceContext(), player, amount, null!));
+            ModLogger.Info($"Summoned Osty with {amount} HP.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to summon Osty ({amount})", ex);
+            return false;
+        }
     }
 }

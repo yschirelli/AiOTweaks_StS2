@@ -25,6 +25,8 @@ public partial class ModSettingsDialog : CanvasLayer
         subTabs.AddChild(BuildAvailablePotionsSubTab());
         subTabs.AddChild(BuildActivePotionsSubTab());
 
+        AttachTabAnimations(subTabs, new Color(0.4f, 0.8f, 1f, 0.95f));
+
         subTabs.TabChanged += (subTabIdx) => RefreshRealTimePotionTabs();
 
         return potionsRoot;
@@ -32,26 +34,22 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private Control BuildAvailablePotionsSubTab()
     {
-        var scroll = new ScrollContainer 
-        { 
-            Name = "Available Potions", 
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, 
-            SizeFlagsVertical = Control.SizeFlags.ExpandFill 
+        var root = new VBoxContainer
+        {
+            Name = "Available Potions",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
-        var vbox = new VBoxContainer 
-        { 
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, 
-            SizeFlagsVertical = Control.SizeFlags.ExpandFill 
-        };
-        scroll.AddChild(vbox);
+        root.AddThemeConstantOverride("separation", 8);
 
-        vbox.AddChild(new Label { Text = "Available Potions Catalog:", Modulate = new Color(0.4f, 0.8f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+        root.AddChild(new Label { Text = "Available Potions Catalog:", Modulate = new Color(0.4f, 0.8f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
 
         var filterRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         var searchInput = new LineEdit
         {
             PlaceholderText = "Search potions by name, ID, or description (e.g. 'Fire', 'Block', 'Strength')...",
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClearButtonEnabled = true
         };
         filterRow.AddChild(searchInput);
 
@@ -62,8 +60,15 @@ public partial class ModSettingsDialog : CanvasLayer
         rarityOption.AddItem("Rare", 3);
         filterRow.AddChild(rarityOption);
 
-        vbox.AddChild(filterRow);
-        vbox.AddChild(new HSeparator());
+        root.AddChild(filterRow);
+        root.AddChild(new HSeparator());
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        root.AddChild(scroll);
 
         var grid = new GridContainer
         {
@@ -72,7 +77,7 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         grid.AddThemeConstantOverride("h_separation", 10);
         grid.AddThemeConstantOverride("v_separation", 10);
-        vbox.AddChild(grid);
+        scroll.AddChild(grid);
 
         _availablePotionEntries.Clear();
         var allPotions = GameHelper.GetAllPotionInfos();
@@ -196,23 +201,18 @@ public partial class ModSettingsDialog : CanvasLayer
         searchInput.TextChanged += _ => ApplyFilter();
         rarityOption.ItemSelected += _ => ApplyFilter();
 
-        return scroll;
+        return root;
     }
 
     private Control BuildActivePotionsSubTab()
     {
-        var scroll = new ScrollContainer 
-        { 
-            Name = "Current Potions", 
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, 
-            SizeFlagsVertical = Control.SizeFlags.ExpandFill 
+        var root = new VBoxContainer
+        {
+            Name = "Current Potions",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
-        var vbox = new VBoxContainer 
-        { 
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, 
-            SizeFlagsVertical = Control.SizeFlags.ExpandFill 
-        };
-        scroll.AddChild(vbox);
+        root.AddThemeConstantOverride("separation", 8);
 
         var topBarBox = new HBoxContainer();
         topBarBox.AddThemeConstantOverride("separation", 12);
@@ -251,8 +251,15 @@ public partial class ModSettingsDialog : CanvasLayer
         refreshBtn.Pressed += RefreshRealTimePotionTabs;
         topBarBox.AddChild(refreshBtn);
 
-        vbox.AddChild(topBarBox);
-        vbox.AddChild(new HSeparator());
+        root.AddChild(topBarBox);
+        root.AddChild(new HSeparator());
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        root.AddChild(scroll);
 
         _activePotionsGrid = new GridContainer
         {
@@ -261,9 +268,9 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         _activePotionsGrid.AddThemeConstantOverride("h_separation", 14);
         _activePotionsGrid.AddThemeConstantOverride("v_separation", 12);
-        vbox.AddChild(_activePotionsGrid);
+        scroll.AddChild(_activePotionsGrid);
 
-        return scroll;
+        return root;
     }
 
     private void RefreshRealTimePotionTabs()

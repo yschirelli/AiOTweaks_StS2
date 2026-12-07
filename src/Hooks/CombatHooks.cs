@@ -7,6 +7,7 @@ using AIOTweaks.Core.State;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.ValueProps;
@@ -529,6 +530,201 @@ public static class CombatHooks
     public static bool ShouldBypassEnergyCost()
     {
         return RuntimeStateManager.InfiniteEnergyEnabled;
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ModifyStarCost))]
+    public static class HookModifyStarCostPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(CardModel? card, ref decimal __result)
+        {
+            try
+            {
+                if (RuntimeStateManager.InfiniteStarsEnabled && __result > 0m && (card?.Owner?.Creature?.IsPlayer ?? true))
+                {
+                    __result = 0m;
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookModifyStarCostPatch notice: {ex.Message}");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ShouldClearBlock))]
+    public static class HookShouldClearBlockPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(Creature? creature, ref AbstractModel? preventer, ref bool __result)
+        {
+            try
+            {
+                if (RuntimeStateManager.KeepBlockEnabled && creature != null && creature.IsPlayer)
+                {
+                    preventer = null;
+                    __result = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookShouldClearBlockPatch notice: {ex.Message}");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ShouldEtherealTrigger))]
+    public static class HookShouldEtherealTriggerPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(CardModel? card, ref bool __result)
+        {
+            try
+            {
+                if (RuntimeStateManager.NoEtherealExhaustEnabled && (card?.Owner?.Creature?.IsPlayer ?? true))
+                {
+                    __result = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookShouldEtherealTriggerPatch notice: {ex.Message}");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ShouldAfflict))]
+    public static class HookShouldAfflictPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(CardModel? card, ref bool __result)
+        {
+            try
+            {
+                if (RuntimeStateManager.NoCardAfflictionsEnabled && (card?.Owner?.Creature?.IsPlayer ?? true))
+                {
+                    __result = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookShouldAfflictPatch notice: {ex.Message}");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ModifyOrbValue))]
+    public static class HookModifyOrbValuePatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(OrbModel? orb, ref decimal __result)
+        {
+            try
+            {
+                if (orb?.Owner?.Creature?.IsPlayer ?? true)
+                {
+                    float mult = RunTweaksSaveManager.GetEffectivePreRunTweaks().OrbValueMultiplier;
+                    __result = ModMath.ComputeOrbValue(__result, mult);
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookModifyOrbValuePatch notice: {ex.Message}");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ModifyOrbPassiveTriggerCount))]
+    public static class HookModifyOrbPassiveTriggerCountPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(OrbModel? orb, ref int __result)
+        {
+            try
+            {
+                if (orb?.Owner?.Creature?.IsPlayer ?? true)
+                {
+                    int bonus = RunTweaksSaveManager.GetEffectivePreRunTweaks().BonusOrbPassiveTriggers;
+                    if (bonus > 0 && __result > 0)
+                    {
+                        __result += bonus;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookModifyOrbPassiveTriggerCountPatch notice: {ex.Message}");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ModifySummonAmount))]
+    public static class HookModifySummonAmountPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(Player? summoner, ref decimal __result)
+        {
+            try
+            {
+                if (summoner?.Creature?.IsPlayer ?? true)
+                {
+                    float mult = RunTweaksSaveManager.GetEffectivePreRunTweaks().SummonAmountMultiplier;
+                    __result = ModMath.ComputeSummonAmount(__result, mult);
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookModifySummonAmountPatch notice: {ex.Message}");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ModifyCardPlayCount))]
+    public static class HookModifyCardPlayCountPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(CardModel? card, ref int __result)
+        {
+            try
+            {
+                if (card?.Owner?.Creature?.IsPlayer == true)
+                {
+                    int bonus = RunTweaksSaveManager.GetEffectivePreRunTweaks().BonusCardPlayCount;
+                    if (bonus > 0 && __result > 0)
+                    {
+                        __result += bonus;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookModifyCardPlayCountPatch notice: {ex.Message}");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ModifyXValue))]
+    public static class HookModifyXValuePatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(CardModel? card, ref int __result)
+        {
+            try
+            {
+                if (card?.Owner?.Creature?.IsPlayer == true)
+                {
+                    int bonus = RunTweaksSaveManager.GetEffectivePreRunTweaks().BonusXValue;
+                    if (bonus > 0)
+                    {
+                        __result += bonus;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"HookModifyXValuePatch notice: {ex.Message}");
+            }
+        }
     }
 
 #if DEBUG

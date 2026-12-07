@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using Godot;
 using AIOTweaks.Core;
 using AIOTweaks.Core.Config;
@@ -9,6 +12,7 @@ using AIOTweaks.Cheats;
 using AIOTweaks.Hooks;
 using AIOTweaks.UI.Menu;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes;
@@ -25,15 +29,39 @@ public partial class DebugConsole : CanvasLayer
     private PanelContainer? _rootPanel;
     private RichTextLabel? _logLabel;
     private LineEdit? _commandInput;
-    private Button? _godModeBtn;
-    private Button? _infEnergyBtn;
-    private Button? _oneHitKillBtn;
-    private Button? _lagBtn;
     private bool _isConsoleVisible = false;
 
     private readonly List<string> _commandHistory = new();
+    private readonly Queue<ConsoleHelper.ConsoleLogEntry> _logEntries = new();
+    private readonly ConcurrentQueue<(string Message, string Color, bool IsWarnOrError)> _pendingLogs = new();
+    private OptionButton? _logLevelFilter;
+    private LineEdit? _logSearchInput;
+    private Button? _copyLogBtn;
+    private Tween? _copyBtnTween;
+    private bool _logDirty = false;
+    private int _renderedLineCount = 0;
+    private const int RebuildSlack = 100;
     private int _historyIndex = -1;
     private double _bossRescueCheckTimer = 0;
+    private float _lastNonDefaultGameSpeed = 2.0f;
+
+    private static readonly string[] ConsoleCommands =
+    [
+        "help", "proceed", "nextact", "verbose", "debuglog", "god", "infenergy",
+        "onehitkill", "ohk", "killall", "endturn", "gold", "setgold", "heal",
+        "damage", "dmg", "setmaxhp", "relic", "rmrelic", "card", "handcard",
+        "rmcard", "removecard", "upcard", "upgradecard", "exhaustcard", "exhaust",
+        "enchantcard", "enchant", "clearenchant", "disenchant", "attr", "attribute",
+        "keyword", "event", "clearevent", "draw", "energy", "maxenergy", "endless",
+        "freeroam", "freemap", "seed", "playerdmg", "dmgmult", "playerdef", "defmult",
+        "shop", "openshop", "merchant", "potion", "rmpotion", "clearpotions",
+        "potionslots", "status", "power", "rmstatus", "clearstatus", "infpotions",
+        "noexhaust", "bonusdraw", "setdraw", "infstars", "stars", "keepblock",
+        "noethereal", "noafflict", "block", "orbslot", "orb", "evoke", "summon",
+        "forcegold", "enemyhp", "enemydmg", "enemydef", "upgradeall", "removecurses",
+        "eventnow", "fight", "setboss", "restsite", "treasure", "speed", "clear",
+        "lag", "reset"
+    ];
 
     public override void _Ready()
     {
@@ -43,7 +71,6 @@ public partial class DebugConsole : CanvasLayer
         SetupUI();
 
         ModLogger.OnLogged += OnLogReceived;
-        RuntimeStateManager.OnStateReset += OnSessionReset;
 
         SetConsoleVisibility(ConfigManager.Current.UI.ShowDebugConsoleOnStart);
         ModLogger.Info("DebugConsole initialized and ready.");
@@ -54,12 +81,13 @@ public partial class DebugConsole : CanvasLayer
         ModLogger.Verbose("DebugConsole", "_ExitTree called: cleaning up listeners and blocking state...");
         UpdateBlockingState(false);
         ModLogger.OnLogged -= OnLogReceived;
-        RuntimeStateManager.OnStateReset -= OnSessionReset;
+        _pendingLogs.Clear();
     }
 
     public override void _Process(double delta)
     {
         base._Process(delta);
+        DrainPendingLogs();
         _bossRescueCheckTimer += delta;
         if (_bossRescueCheckTimer >= 0.25)
         {
@@ -96,8 +124,19 @@ public partial class DebugConsole : CanvasLayer
 
     private bool HandleHotkeyEvent(InputEvent @event)
     {
-        string consoleHotkey = !string.IsNullOrWhiteSpace(ConfigManager.Current.General.ConsoleHotkey) && !ConfigManager.Current.General.ConsoleHotkey.Equals("None", StringComparison.OrdinalIgnoreCase)
-            ? ConfigManager.Current.General.ConsoleHotkey
+        var general = ConfigManager.Current?.General;
+        if (general == null || !general.Enabled)
+        {
+            return false;
+        }
+
+        if (ModSettingsDialog.IsAssigningHotkey())
+        {
+            return false;
+        }
+
+        string consoleHotkey = !string.IsNullOrWhiteSpace(general.ConsoleHotkey) && !general.ConsoleHotkey.Equals("None", StringComparison.OrdinalIgnoreCase)
+            ? general.ConsoleHotkey
             : GeneralConfig.DefaultConsoleHotkey;
         if (GameHelper.IsHotkeyMatch(@event, consoleHotkey))
         {
@@ -117,6 +156,12 @@ public partial class DebugConsole : CanvasLayer
 
         if (!_isConsoleVisible)
         {
+            var focusOwner = GetViewport()?.GuiGetFocusOwner();
+            if (focusOwner is LineEdit or TextEdit)
+            {
+                return false;
+            }
+
             if (GameHelper.IsShopMenuOpen() && @event is InputEventKey escKey && escKey.Keycode == Key.Escape)
             {
                 ModLogger.Verbose("DebugConsole", "Escape key pressed while shop overlay visible. Closing shop...");
@@ -125,8 +170,8 @@ public partial class DebugConsole : CanvasLayer
                 return true;
             }
 
-            string guiHotkey = !string.IsNullOrWhiteSpace(ConfigManager.Current.General.GuiOverlayHotkey) && !ConfigManager.Current.General.GuiOverlayHotkey.Equals("None", StringComparison.OrdinalIgnoreCase)
-                ? ConfigManager.Current.General.GuiOverlayHotkey
+            string guiHotkey = !string.IsNullOrWhiteSpace(general.GuiOverlayHotkey) && !general.GuiOverlayHotkey.Equals("None", StringComparison.OrdinalIgnoreCase)
+                ? general.GuiOverlayHotkey
                 : GeneralConfig.DefaultGuiOverlayHotkey;
             if (GameHelper.IsHotkeyMatch(@event, guiHotkey))
             {
@@ -136,7 +181,7 @@ public partial class DebugConsole : CanvasLayer
                 return true;
             }
 
-            if (GameHelper.IsHotkeyMatch(@event, ConfigManager.Current.General.QuickOpenShopKey))
+            if (GameHelper.IsHotkeyMatch(@event, general.QuickOpenShopKey))
             {
                 ModLogger.Verbose("DebugConsole", "Quick Open Shop hotkey matched. Toggling Shop Menu...");
                 GameHelper.OpenShopMenu();
@@ -144,19 +189,78 @@ public partial class DebugConsole : CanvasLayer
                 return true;
             }
 
-            if (GameHelper.IsHotkeyMatch(@event, ConfigManager.Current.General.QuickGodModeKey))
+            if (GameHelper.IsHotkeyMatch(@event, general.QuickGodModeKey))
             {
                 ModLogger.Verbose("DebugConsole", "Quick God Mode hotkey matched. Toggling GodMode...");
                 CombatDirector.ToggleGodMode();
-                UpdateStatusButtons();
                 GetViewport().SetInputAsHandled();
                 return true;
             }
 
-            if (GameHelper.IsHotkeyMatch(@event, ConfigManager.Current.General.QuickKillEnemiesKey))
+            if (GameHelper.IsHotkeyMatch(@event, general.QuickKillEnemiesKey))
             {
                 ModLogger.Verbose("DebugConsole", "Quick Kill Enemies hotkey matched. Invoking KillAllEnemies...");
                 CombatDirector.KillAllEnemies();
+                GetViewport().SetInputAsHandled();
+                return true;
+            }
+
+            if (GameHelper.IsHotkeyMatch(@event, general.QuickInfiniteEnergyKey))
+            {
+                ModLogger.Verbose("DebugConsole", "Quick Infinite Energy hotkey matched. Toggling InfiniteEnergy...");
+                CombatDirector.ToggleInfiniteEnergy();
+                GetViewport().SetInputAsHandled();
+                return true;
+            }
+
+            if (GameHelper.IsHotkeyMatch(@event, general.QuickOneHitKillKey))
+            {
+                ModLogger.Verbose("DebugConsole", "Quick One-Hit Kill hotkey matched. Toggling OneHitKill...");
+                CombatDirector.ToggleOneHitKill();
+                GetViewport().SetInputAsHandled();
+                return true;
+            }
+
+            if (GameHelper.IsHotkeyMatch(@event, general.QuickFreeMapNavKey))
+            {
+                bool newState = !RunTweaksSaveManager.IsFreeMapNavigationActive();
+                ModLogger.Verbose("DebugConsole", $"Quick Free Map Nav hotkey matched. Toggling FreeMapNavigation -> {newState}...");
+                RunTweaksSaveManager.SetFreeMapNavigation(newState);
+                if (newState)
+                {
+                    GameHelper.EnsureCustomRunMode();
+                }
+                MapGenerationHooks.RefreshMapNavigationState(newState);
+                ConfigManager.SaveConfig();
+                GetViewport().SetInputAsHandled();
+                return true;
+            }
+
+            if (GameHelper.IsHotkeyMatch(@event, general.QuickEndTurnKey))
+            {
+                ModLogger.Verbose("DebugConsole", "Quick End Turn hotkey matched. Invoking EndTurn...");
+                CombatDirector.EndTurn();
+                GetViewport().SetInputAsHandled();
+                return true;
+            }
+
+            if (GameHelper.IsHotkeyMatch(@event, general.QuickGameSpeedKey))
+            {
+                float currentScale = (float)Engine.TimeScale;
+                float targetScale;
+                if (Math.Abs(currentScale - 1.0f) > 0.05f)
+                {
+                    _lastNonDefaultGameSpeed = currentScale;
+                    targetScale = 1.0f;
+                }
+                else
+                {
+                    float configured = ConfigManager.Current?.PreRunTweaks?.GameSpeedMultiplier ?? 1.0f;
+                    targetScale = Math.Abs(configured - 1.0f) > 0.05f ? configured : _lastNonDefaultGameSpeed;
+                }
+                float applied = RuntimeStateManager.SetGameSpeed(targetScale);
+                ConfigManager.SaveConfig();
+                ModLogger.Verbose("DebugConsole", $"Quick Game Speed hotkey matched. Toggled speed -> {applied:F2}x.");
                 GetViewport().SetInputAsHandled();
                 return true;
             }
@@ -179,6 +283,11 @@ public partial class DebugConsole : CanvasLayer
             _rootPanel.Visible = visible;
             if (visible)
             {
+                DrainPendingLogs();
+                if (_logDirty)
+                {
+                    RebuildLogView();
+                }
                 _commandInput?.GrabFocus();
                 UpdateBlockingState(true);
             }
@@ -188,7 +297,6 @@ public partial class DebugConsole : CanvasLayer
                 UpdateBlockingState(false);
             }
         }
-        UpdateStatusButtons();
     }
 
     private void UpdateBlockingState(bool block)
@@ -217,39 +325,6 @@ public partial class DebugConsole : CanvasLayer
         }
     }
 
-    private static Theme CreateConsoleTheme()
-    {
-        var theme = new Theme();
-        var tooltipStyle = new StyleBoxFlat
-        {
-            BgColor = new Color(0.06f, 0.07f, 0.10f, 0.98f),
-            BorderColor = new Color(0.35f, 0.6f, 0.95f, 0.9f),
-            BorderWidthBottom = 1,
-            BorderWidthLeft = 1,
-            BorderWidthRight = 1,
-            BorderWidthTop = 1,
-            CornerRadiusBottomLeft = 6,
-            CornerRadiusBottomRight = 6,
-            CornerRadiusTopLeft = 6,
-            CornerRadiusTopRight = 6,
-            ContentMarginBottom = 10,
-            ContentMarginLeft = 12,
-            ContentMarginRight = 12,
-            ContentMarginTop = 10,
-            ShadowColor = new Color(0, 0, 0, 0.85f),
-            ShadowSize = 6
-        };
-
-        theme.SetStylebox("panel", "TooltipPanel", tooltipStyle);
-        theme.SetColor("font_color", "TooltipLabel", new Color(0.95f, 0.95f, 0.98f, 1f));
-        theme.SetColor("font_shadow_color", "TooltipLabel", new Color(0, 0, 0, 0.95f));
-        theme.SetConstant("shadow_offset_x", "TooltipLabel", 1);
-        theme.SetConstant("shadow_offset_y", "TooltipLabel", 1);
-        theme.SetConstant("font_size", "TooltipLabel", 14);
-
-        return theme;
-    }
-
     private void SetupUI()
     {
         _rootPanel = new PanelContainer
@@ -259,47 +334,49 @@ public partial class DebugConsole : CanvasLayer
             AnchorTop = 0.05f,
             AnchorRight = 0.95f,
             AnchorBottom = 0.65f,
-            Theme = CreateConsoleTheme(),
+            Theme = ModSettingsDialog.CreateModTheme(),
             Visible = false
         };
         AddChild(_rootPanel);
 
         var vbox = new VBoxContainer { Name = "MainLayout" };
+        vbox.AddThemeConstantOverride("separation", 6);
         vbox.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         _rootPanel.AddChild(vbox);
 
         var headerHBox = new HBoxContainer();
+        headerHBox.AddThemeConstantOverride("separation", 8);
         var title = new Label { Text = " [AIOTweaks] Slay the Spire 2 Sandbox & Debug Console ", Modulate = new Color(0.3f, 0.85f, 1f) };
+        _copyLogBtn = new Button
+        {
+            Text = " Copy Log ",
+            TooltipText = "Copy currently visible console log lines to the clipboard"
+        };
+        _copyLogBtn.Pressed += CopyFilteredLogsToClipboard;
         var closeBtn = new Button { Text = " X " };
         closeBtn.Pressed += () => SetConsoleVisibility(false);
         headerHBox.AddChild(title);
         headerHBox.AddSpacer(false);
+        headerHBox.AddChild(_copyLogBtn);
         headerHBox.AddChild(closeBtn);
         vbox.AddChild(headerHBox);
 
-        var fastBar = new HBoxContainer();
-        _godModeBtn = CreateActionButton("God Mode: OFF", () => { CombatDirector.ToggleGodMode(); UpdateStatusButtons(); });
-        _infEnergyBtn = CreateActionButton("Inf Energy: OFF", () => { CombatDirector.ToggleInfiniteEnergy(); UpdateStatusButtons(); });
-        _oneHitKillBtn = CreateActionButton("1-Hit Kill: OFF", () => { CombatDirector.ToggleOneHitKill(); UpdateStatusButtons(); });
-        var killAllBtn = CreateActionButton("Kill All", CombatDirector.KillAllEnemies);
-        var addGoldBtn = CreateActionButton("+500 Gold", () => InventoryDirector.AddGold(500));
-        var healBtn = CreateActionButton("Heal +50", () => InventoryDirector.Heal(50));
-        var dmgBtn = CreateActionButton("Dmg 25", () => InventoryDirector.DamagePlayer(25));
-        var drawBtn = CreateActionButton("Draw 3", () => CombatDirector.DrawCards(3));
-        var clearLogBtn = CreateActionButton("Clear Log", ClearLog);
-        _lagBtn = CreateActionButton(ModLogger.LagDeduplicationEnabled ? "Lag: ON" : "Lag: OFF", ToggleLagFilter);
-
-        fastBar.AddChild(_godModeBtn);
-        fastBar.AddChild(_infEnergyBtn);
-        fastBar.AddChild(_oneHitKillBtn);
-        fastBar.AddChild(killAllBtn);
-        fastBar.AddChild(addGoldBtn);
-        fastBar.AddChild(healBtn);
-        fastBar.AddChild(dmgBtn);
-        fastBar.AddChild(drawBtn);
-        fastBar.AddChild(clearLogBtn);
-        fastBar.AddChild(_lagBtn);
-        vbox.AddChild(fastBar);
+        var logFilterRow = new HBoxContainer();
+        logFilterRow.AddThemeConstantOverride("separation", 8);
+        _logLevelFilter = new OptionButton { CustomMinimumSize = new Vector2(130, 0) };
+        _logLevelFilter.AddItem("All Logs", 0);
+        _logLevelFilter.AddItem("Warn + Error", 1);
+        _logLevelFilter.ItemSelected += _ => RebuildLogView();
+        _logSearchInput = new LineEdit
+        {
+            PlaceholderText = "Filter log output...",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClearButtonEnabled = true
+        };
+        _logSearchInput.TextChanged += _ => RebuildLogView();
+        logFilterRow.AddChild(_logLevelFilter);
+        logFilterRow.AddChild(_logSearchInput);
+        vbox.AddChild(logFilterRow);
 
         _logLabel = new RichTextLabel
         {
@@ -314,7 +391,7 @@ public partial class DebugConsole : CanvasLayer
         var promptLabel = new Label { Text = "> " };
         _commandInput = new LineEdit
         {
-            PlaceholderText = "Type command (e.g. 'help', 'gold 1000', 'relic Vajra', 'card Strike', 'event BigFish')...",
+            PlaceholderText = "Type command or press Tab to autocomplete (e.g. 'help', 'relic Vajra', 'card Strike')...",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
         _commandInput.TextSubmitted += ExecuteCommand;
@@ -322,7 +399,12 @@ public partial class DebugConsole : CanvasLayer
         {
             if (@event is InputEventKey keyEvent && keyEvent.Pressed)
             {
-                if (keyEvent.Keycode == Key.Up && !keyEvent.Echo)
+                if (keyEvent.Keycode == Key.Tab && !keyEvent.Echo)
+                {
+                    HandleTabAutocomplete();
+                    GetViewport().SetInputAsHandled();
+                }
+                else if (keyEvent.Keycode == Key.Up && !keyEvent.Echo)
                 {
                     if (_commandHistory.Count > 0)
                     {
@@ -371,37 +453,6 @@ public partial class DebugConsole : CanvasLayer
         vbox.AddChild(inputHBox);
     }
 
-    private Button CreateActionButton(string text, Action onClick)
-    {
-        var btn = new Button { Text = text };
-        btn.Pressed += onClick;
-        return btn;
-    }
-
-    private void UpdateStatusButtons()
-    {
-        bool godMode = RuntimeStateManager.GodModeEnabled;
-        if (_godModeBtn != null)
-        {
-            _godModeBtn.Text = $"God Mode: {(godMode ? "ON" : "OFF")}";
-            _godModeBtn.Modulate = godMode ? new Color(0.2f, 1f, 0.4f) : Colors.White;
-        }
-
-        bool infEnergy = RuntimeStateManager.InfiniteEnergyEnabled;
-        if (_infEnergyBtn != null)
-        {
-            _infEnergyBtn.Text = $"Inf Energy: {(infEnergy ? "ON" : "OFF")}";
-            _infEnergyBtn.Modulate = infEnergy ? new Color(0.2f, 1f, 0.4f) : Colors.White;
-        }
-
-        bool oneHit = RuntimeStateManager.OneHitKillEnabled;
-        if (_oneHitKillBtn != null)
-        {
-            _oneHitKillBtn.Text = $"1-Hit Kill: {(oneHit ? "ON" : "OFF")}";
-            _oneHitKillBtn.Modulate = oneHit ? new Color(1f, 0.4f, 0.4f) : Colors.White;
-        }
-    }
-
     private void ExecuteCommand(string input)
     {
         if (string.IsNullOrWhiteSpace(input)) return;
@@ -412,7 +463,7 @@ public partial class DebugConsole : CanvasLayer
         _historyIndex = _commandHistory.Count;
         if (_commandInput != null) _commandInput.Text = string.Empty;
 
-        LogToConsole($"[color=yellow]> {trimmed}[/color]");
+        LogColored($"> {trimmed}", "yellow");
 
         string[] parts = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         string cmd = parts[0].ToLowerInvariant();
@@ -420,13 +471,27 @@ public partial class DebugConsole : CanvasLayer
         switch (cmd)
         {
             case "help":
-                LogToConsole("[color=cyan]Commands available:\n" +
-                             "  god, infenergy, onehitkill, killall, endturn\n" +
-                             "  gold <amount>, setgold <amount>, heal <amount>, damage <amount>, setmaxhp <amount>\n" +
-                             "  relic <id>, rmrelic <id>, card <id> [upgraded=true/false], handcard <id>\n" +
-                             "  event <id>, clearevent, endless [on/off/loop <n>/status], freeroam [on/off]\n" +
-                             "  seed [val/clear/roll/status], proceed, nextact, draw <count>, energy <amount>, verbose, clear, reset\n" +
-                             "  lag [on/off/status][/color]");
+                LogColored("Commands available:\n" +
+                           "  [Combat & Toggles]\n" +
+                           "    god, infenergy, onehitkill (ohk), killall, endturn, infpotions, noexhaust\n" +
+                           "    infstars, keepblock, noethereal, noafflict, block <amount> [player|enemyIdx|all]\n" +
+                           "  [Player, Resources & Orbs]\n" +
+                           "    gold <amt>, setgold <amt>, forcegold <amt|clear>, heal <amt>, damage <amt> (dmg)\n" +
+                           "    setmaxhp <amt>, energy <amt>, maxenergy <amt>, stars <amt>, draw <count>\n" +
+                           "    bonusdraw <0-10>, setdraw <count|clear>, orbslot <amt>, orb <orbId>, evoke, summon <amt>\n" +
+                           "  [Cards & Deck]\n" +
+                           "    card <id> [true/false], handcard <id>, rmcard <id>, upcard <id>, upgradeall, removecurses\n" +
+                           "    exhaust <id>, enchant <cardId> <enchId> [amt], disenchant <id>, attr <cardId> <kw> [add|remove|toggle]\n" +
+                           "  [Relics, Potions & Statuses]\n" +
+                           "    relic <id>, rmrelic <id>, potion <id> [slot], rmpotion <id|slot>, clearpotions, potionslots <1-10>\n" +
+                           "    status <powerId> <amt> [player|enemyIdx|all] (power), rmstatus <powerId> [player|enemyIdx|all], clearstatus [player|enemyIdx|all]\n" +
+                           "  [Multipliers & Speed]\n" +
+                           "    playerdmg <mult>, playerdef <mult>, enemyhp <mult>, enemydmg <mult>, enemydef <mult>, speed <0.5-4.0>\n" +
+                           "  [Events, Rooms & Navigation]\n" +
+                           "    event <id>, eventnow <id>, clearevent, shop, restsite, treasure, fight <encounterId>, setboss <encounterId>\n" +
+                           "    freeroam [on/off], endless [on/off/loop <n>/status], seed [val/clear/roll/status], proceed (nextact)\n" +
+                           "  [System]\n" +
+                           "    help, verbose, lag [on/off/status], clear, reset", "cyan");
                 break;
 
             case "proceed":
@@ -460,18 +525,15 @@ public partial class DebugConsole : CanvasLayer
 
             case "god":
                 CombatDirector.ToggleGodMode();
-                UpdateStatusButtons();
                 break;
 
             case "infenergy":
                 CombatDirector.ToggleInfiniteEnergy();
-                UpdateStatusButtons();
                 break;
 
             case "onehitkill":
             case "ohk":
                 CombatDirector.ToggleOneHitKill();
-                UpdateStatusButtons();
                 break;
 
             case "killall":
@@ -860,6 +922,505 @@ public partial class DebugConsole : CanvasLayer
                 }
                 break;
 
+            case "potion":
+                if (parts.Length > 1)
+                {
+                    int slot = parts.Length > 2 && int.TryParse(parts[2], out int sIdx) ? sIdx : -1;
+                    if (!PotionDirector.AddPotion(parts[1], slot))
+                        LogError($"Failed to add potion '{parts[1]}'.", ErrorType.NotFound);
+                }
+                else
+                {
+                    LogError("Usage: potion <potion_id> [slot_index]", ErrorType.Syntax);
+                }
+                break;
+
+            case "rmpotion":
+                if (parts.Length > 1)
+                {
+                    string query = string.Join(" ", parts.Skip(1));
+                    var slots = PotionDirector.GetCurrentPotionSlots();
+                    var match = slots?.FirstOrDefault(p => p != null && (
+                        p.GetType().Name.Equals(query, StringComparison.OrdinalIgnoreCase) ||
+                        p.Id.Entry.Equals(query, StringComparison.OrdinalIgnoreCase) ||
+                        (p.Title?.GetFormattedText()?.Equals(query, StringComparison.OrdinalIgnoreCase) ?? false)));
+                    if (match != null && PotionDirector.RemovePotion(match))
+                    {
+                        LogToConsole($"[color=green]Removed potion '{match.GetType().Name}'.[/color]");
+                    }
+                    else if (int.TryParse(parts[1], out int slotIdx) && PotionDirector.RemovePotionAt(slotIdx))
+                    {
+                        LogToConsole($"[color=green]Removed potion at slot {slotIdx}.[/color]");
+                    }
+                    else
+                    {
+                        LogError($"Potion '{query}' not found in active slots.", ErrorType.NotFound);
+                    }
+                }
+                else
+                {
+                    LogError("Usage: rmpotion <potion_id|slot_index>", ErrorType.Syntax);
+                }
+                break;
+
+            case "clearpotions":
+                if (PotionDirector.ClearAllPotions())
+                    LogToConsole("[color=green]Cleared all potions from player inventory.[/color]");
+                else
+                    LogError("Failed to clear potions. Ensure you are in an active run.", ErrorType.NotFound);
+                break;
+
+            case "potionslots":
+                if (parts.Length > 1 && int.TryParse(parts[1], out int pSlots))
+                {
+                    int clamped = Math.Clamp(pSlots, 1, 10);
+                    PotionDirector.SetMaxPotionSlots(clamped);
+                    ConfigManager.SaveConfig();
+                    LogToConsole($"[color=green]Max potion slots set to {clamped}.[/color]");
+                }
+                else
+                {
+                    LogToConsole($"[color=yellow]Current Max Potion Slots: {PotionDirector.GetMaxPotionSlots()}[/color]");
+                    LogError("Usage: potionslots <1-10>", ErrorType.Syntax);
+                }
+                break;
+
+            case "status":
+            case "power":
+                if (parts.Length > 2 && int.TryParse(parts[2], out int statusAmt))
+                {
+                    string? targetArg = parts.Length > 3 ? parts[3] : null;
+                    var targets = ResolveTargetCreatures(targetArg, out string? targetErr);
+                    if (targetErr != null)
+                    {
+                        LogError(targetErr, ErrorType.Validation);
+                        break;
+                    }
+                    int applied = 0;
+                    foreach (var t in targets)
+                    {
+                        if (StatusDirector.ApplyStatus(t, parts[1], statusAmt)) applied++;
+                    }
+                    if (applied > 0)
+                        LogToConsole($"[color=green]Applied status '{parts[1]}' ({statusAmt}) to {applied} target(s).[/color]");
+                    else
+                        LogError($"Failed to apply status '{parts[1]}'.", ErrorType.NotFound);
+                }
+                else
+                {
+                    LogError("Usage: status <powerId> <amount> [player|enemyIdx|all]", ErrorType.Syntax);
+                }
+                break;
+
+            case "rmstatus":
+                if (parts.Length > 1)
+                {
+                    string? targetArg = parts.Length > 2 ? parts[2] : null;
+                    var targets = ResolveTargetCreatures(targetArg, out string? targetErr);
+                    if (targetErr != null)
+                    {
+                        LogError(targetErr, ErrorType.Validation);
+                        break;
+                    }
+                    int removed = 0;
+                    foreach (var t in targets)
+                    {
+                        if (StatusDirector.RemoveStatus(t, parts[1])) removed++;
+                    }
+                    if (removed > 0)
+                        LogToConsole($"[color=green]Removed status '{parts[1]}' from {removed} target(s).[/color]");
+                    else
+                        LogError($"Status '{parts[1]}' not found on target(s).", ErrorType.NotFound);
+                }
+                else
+                {
+                    LogError("Usage: rmstatus <powerId> [player|enemyIdx|all]", ErrorType.Syntax);
+                }
+                break;
+
+            case "clearstatus":
+                {
+                    string? targetArg = parts.Length > 1 ? parts[1] : null;
+                    var targets = ResolveTargetCreatures(targetArg, out string? targetErr);
+                    if (targetErr != null)
+                    {
+                        LogError(targetErr, ErrorType.Validation);
+                        break;
+                    }
+                    int cleared = 0;
+                    foreach (var t in targets)
+                    {
+                        if (StatusDirector.ClearAllStatuses(t)) cleared++;
+                    }
+                    if (cleared > 0)
+                        LogToConsole($"[color=green]Cleared all statuses from {cleared} target(s).[/color]");
+                    else
+                        LogError("Failed to clear statuses.", ErrorType.NotFound);
+                }
+                break;
+
+            case "infpotions":
+                CombatDirector.ToggleInfinitePotions();
+                LogToConsole($"[color=cyan]Infinite Potions: {(RuntimeStateManager.InfinitePotionsEnabled ? "[color=green]ENABLED[/color]" : "[color=yellow]DISABLED[/color]")}[/color]");
+                break;
+
+            case "noexhaust":
+                CombatDirector.ToggleNoCardExhaust();
+                LogToConsole($"[color=cyan]No Card Exhaust: {(RuntimeStateManager.NoCardExhaustEnabled ? "[color=green]ENABLED[/color]" : "[color=yellow]DISABLED[/color]")}[/color]");
+                break;
+
+            case "bonusdraw":
+                if (parts.Length > 1 && int.TryParse(parts[1], out int bonusDraw))
+                {
+                    int clamped = Math.Clamp(bonusDraw, 0, 10);
+                    ConfigManager.Current.CombatSandbox.BonusDrawPerTurn = clamped;
+                    ConfigManager.SaveConfig();
+                    LogToConsole($"[color=green]Bonus draw per turn set to {clamped}.[/color]");
+                }
+                else
+                {
+                    LogToConsole($"[color=yellow]Current Bonus Draw Per Turn: {ConfigManager.Current.CombatSandbox.BonusDrawPerTurn}[/color]");
+                    LogError("Usage: bonusdraw <0-10>", ErrorType.Syntax);
+                }
+                break;
+
+            case "setdraw":
+                if (parts.Length > 1)
+                {
+                    string arg = parts[1].ToLowerInvariant();
+                    if (arg == "clear" || arg == "off" || arg == "none")
+                    {
+                        RuntimeStateManager.OverrideCardDrawCount = null;
+                        LogToConsole("[color=green]Cleared per-turn card draw override.[/color]");
+                    }
+                    else if (int.TryParse(parts[1], out int drawOverride))
+                    {
+                        int clamped = Math.Max(0, drawOverride);
+                        RuntimeStateManager.OverrideCardDrawCount = clamped;
+                        LogToConsole($"[color=green]Per-turn card draw override set to {clamped}.[/color]");
+                    }
+                    else
+                    {
+                        LogError("Usage: setdraw <count|clear>", ErrorType.Syntax);
+                    }
+                }
+                else
+                {
+                    string cur = RuntimeStateManager.OverrideCardDrawCount?.ToString() ?? "None";
+                    LogToConsole($"[color=yellow]Current Draw Override: {cur}[/color]");
+                    LogError("Usage: setdraw <count|clear>", ErrorType.Syntax);
+                }
+                break;
+
+            case "infstars":
+                CombatDirector.ToggleInfiniteStars();
+                LogToConsole($"[color=cyan]Infinite Stars: {(RuntimeStateManager.InfiniteStarsEnabled ? "[color=green]ENABLED[/color]" : "[color=yellow]DISABLED[/color]")}[/color]");
+                break;
+
+            case "stars":
+                if (parts.Length > 1 && int.TryParse(parts[1], out int starAmt))
+                {
+                    if (CombatDirector.AddStars(starAmt))
+                        LogToConsole($"[color=green]Adjusted Stars by {starAmt}.[/color]");
+                    else
+                        LogError("Failed to adjust Stars (ensure player is in combat and amount != 0).", ErrorType.Validation);
+                }
+                else
+                {
+                    LogError("Usage: stars <amount>", ErrorType.Syntax);
+                }
+                break;
+
+            case "keepblock":
+                CombatDirector.ToggleKeepBlock();
+                LogToConsole($"[color=cyan]Keep Block Between Turns: {(RuntimeStateManager.KeepBlockEnabled ? "[color=green]ENABLED[/color]" : "[color=yellow]DISABLED[/color]")}[/color]");
+                break;
+
+            case "noethereal":
+                CombatDirector.ToggleNoEtherealExhaust();
+                LogToConsole($"[color=cyan]No Ethereal Exhaust: {(RuntimeStateManager.NoEtherealExhaustEnabled ? "[color=green]ENABLED[/color]" : "[color=yellow]DISABLED[/color]")}[/color]");
+                break;
+
+            case "noafflict":
+                CombatDirector.ToggleNoCardAfflictions();
+                LogToConsole($"[color=cyan]No Card Afflictions: {(RuntimeStateManager.NoCardAfflictionsEnabled ? "[color=green]ENABLED[/color]" : "[color=yellow]DISABLED[/color]")}[/color]");
+                break;
+
+            case "block":
+                if (parts.Length > 1 && int.TryParse(parts[1], out int blockAmt))
+                {
+                    string? targetArg = parts.Length > 2 ? parts[2] : null;
+                    var targets = ResolveTargetCreatures(targetArg, out string? targetErr);
+                    if (targetErr != null)
+                    {
+                        LogError(targetErr, ErrorType.Validation);
+                        break;
+                    }
+                    int applied = 0;
+                    foreach (var t in targets)
+                    {
+                        if (CombatDirector.AddBlock(t, blockAmt)) applied++;
+                    }
+                    if (applied > 0)
+                        LogToConsole($"[color=green]Added {blockAmt} Block to {applied} target(s).[/color]");
+                    else
+                        LogError("Failed to add block (amount must be > 0 and target alive).", ErrorType.Validation);
+                }
+                else
+                {
+                    LogError("Usage: block <amount> [player|enemyIdx|all]", ErrorType.Syntax);
+                }
+                break;
+
+            case "orbslot":
+                if (parts.Length > 1 && int.TryParse(parts[1], out int orbSlotAmt))
+                {
+                    if (CombatDirector.AddOrbSlots(orbSlotAmt))
+                        LogToConsole($"[color=green]Adjusted Orb slots by {orbSlotAmt}.[/color]");
+                    else
+                        LogError("Failed to adjust Orb slots (ensure player is in combat and amount != 0).", ErrorType.NotFound);
+                }
+                else
+                {
+                    LogError("Usage: orbslot <amount>", ErrorType.Syntax);
+                }
+                break;
+
+            case "orb":
+                if (parts.Length > 1)
+                {
+                    string orbQuery = string.Join(" ", parts.Skip(1));
+                    if (CombatDirector.ChannelOrb(orbQuery))
+                        LogToConsole($"[color=green]Channeled orb '{orbQuery}'.[/color]");
+                    else
+                        LogError($"Failed to channel orb '{orbQuery}' (not found or player not in combat).", ErrorType.NotFound);
+                }
+                else
+                {
+                    LogError("Usage: orb <orbId>", ErrorType.Syntax);
+                }
+                break;
+
+            case "evoke":
+                if (CombatDirector.EvokeNextOrb())
+                    LogToConsole("[color=green]Evoked next orb.[/color]");
+                else
+                    LogError("Failed to evoke orb (no channeled orbs or not in combat).", ErrorType.NotFound);
+                break;
+
+            case "summon":
+                if (parts.Length > 1 && int.TryParse(parts[1], out int summonAmt))
+                {
+                    if (CombatDirector.SummonOsty(summonAmt))
+                        LogToConsole($"[color=green]Summoned Osty ({summonAmt}).[/color]");
+                    else
+                        LogError("Failed to summon Osty (ensure amount > 0 and player is in combat).", ErrorType.Validation);
+                }
+                else
+                {
+                    LogError("Usage: summon <amount>", ErrorType.Syntax);
+                }
+                break;
+
+            case "forcegold":
+                if (parts.Length > 1)
+                {
+                    string arg = parts[1].ToLowerInvariant();
+                    if (arg == "clear" || arg == "off" || arg == "none")
+                    {
+                        RuntimeStateManager.ForcedGoldDropAmount = null;
+                        LogToConsole("[color=green]Cleared forced gold drop amount.[/color]");
+                    }
+                    else if (int.TryParse(parts[1], out int fgAmt))
+                    {
+                        int clamped = Math.Max(0, fgAmt);
+                        RuntimeStateManager.ForcedGoldDropAmount = clamped;
+                        LogToConsole($"[color=green]Forced gold drop amount set to {clamped}.[/color]");
+                    }
+                    else
+                    {
+                        LogError("Usage: forcegold <amount|clear>", ErrorType.Syntax);
+                    }
+                }
+                else
+                {
+                    string cur = RuntimeStateManager.ForcedGoldDropAmount?.ToString() ?? "None";
+                    LogToConsole($"[color=yellow]Current Forced Gold Drop: {cur}[/color]");
+                    LogError("Usage: forcegold <amount|clear>", ErrorType.Syntax);
+                }
+                break;
+
+            case "enemyhp":
+                if (parts.Length > 1 && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float eHpMult))
+                {
+                    float clamped = Math.Max(0.01f, eHpMult);
+                    ConfigManager.Current.PreRunTweaks.EnemyHealthMultiplier = clamped;
+                    if (RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks != null)
+                    {
+                        RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks.EnemyHealthMultiplier = clamped;
+                        RunTweaksSaveManager.SaveActiveSnapshot();
+                    }
+                    ConfigManager.SaveConfig();
+                    GameHelper.RescaleActiveMonstersHp();
+                    LogToConsole($"[color=green]Enemy health multiplier set to {clamped:F2}x.[/color]");
+                }
+                else
+                {
+                    LogToConsole($"[color=yellow]Current Enemy Health Multiplier: {RuntimeStateManager.GetEffectiveEnemyHealthMultiplier():F2}x[/color]");
+                    LogError("Usage: enemyhp <multiplier>", ErrorType.Syntax);
+                }
+                break;
+
+            case "enemydmg":
+                if (parts.Length > 1 && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float eDmgMult))
+                {
+                    float clamped = Math.Max(0f, eDmgMult);
+                    ConfigManager.Current.PreRunTweaks.EnemyDamageMultiplier = clamped;
+                    if (RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks != null)
+                    {
+                        RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks.EnemyDamageMultiplier = clamped;
+                        RunTweaksSaveManager.SaveActiveSnapshot();
+                    }
+                    ConfigManager.SaveConfig();
+                    CombatDirector.RefreshCombatIntents();
+                    LogToConsole($"[color=green]Enemy damage multiplier set to {clamped:F2}x.[/color]");
+                }
+                else
+                {
+                    LogToConsole($"[color=yellow]Current Enemy Damage Multiplier: {RuntimeStateManager.GetEffectiveEnemyDamageMultiplier():F2}x[/color]");
+                    LogError("Usage: enemydmg <multiplier>", ErrorType.Syntax);
+                }
+                break;
+
+            case "enemydef":
+                if (parts.Length > 1 && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float eDefMult))
+                {
+                    float clamped = Math.Max(0f, eDefMult);
+                    ConfigManager.Current.PreRunTweaks.EnemyDefendMultiplier = clamped;
+                    if (RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks != null)
+                    {
+                        RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks.EnemyDefendMultiplier = clamped;
+                        RunTweaksSaveManager.SaveActiveSnapshot();
+                    }
+                    ConfigManager.SaveConfig();
+                    CombatDirector.RefreshCombatIntents();
+                    LogToConsole($"[color=green]Enemy defend multiplier set to {clamped:F2}x.[/color]");
+                }
+                else
+                {
+                    LogToConsole($"[color=yellow]Current Enemy Defend Multiplier: {RuntimeStateManager.GetEffectiveEnemyDefendMultiplier():F2}x[/color]");
+                    LogError("Usage: enemydef <multiplier>", ErrorType.Syntax);
+                }
+                break;
+
+            case "upgradeall":
+                {
+                    int count = CardDirector.UpgradeAllCardsInDeck();
+                    LogToConsole($"[color=green]Upgraded {count} card(s) in Master Deck.[/color]");
+                }
+                break;
+
+            case "removecurses":
+                {
+                    int count = CardDirector.RemoveAllCursesAndStatuses();
+                    LogToConsole($"[color=green]Removed {count} Curse/Status card(s).[/color]");
+                }
+                break;
+
+            case "eventnow":
+                if (parts.Length > 1)
+                {
+                    EventDirector.ForceImmediateEvent(parts[1]);
+                    SetConsoleVisibility(false);
+                    LogToConsole($"[color=green]Forced immediate event '{parts[1]}'.[/color]");
+                }
+                else
+                {
+                    LogError("Usage: eventnow <event_id>", ErrorType.Syntax);
+                }
+                break;
+
+            case "fight":
+                if (parts.Length > 1)
+                {
+                    string encId = string.Join(" ", parts.Skip(1));
+                    if (InventoryDirector.StartEncounter(encId))
+                    {
+                        SetConsoleVisibility(false);
+                        LogToConsole($"[color=green]Started encounter '{encId}'.[/color]");
+                    }
+                    else
+                    {
+                        LogError($"Failed to start encounter '{encId}'. Ensure you are in an active run.", ErrorType.NotFound);
+                    }
+                }
+                else
+                {
+                    LogError("Usage: fight <encounter_id>", ErrorType.Syntax);
+                }
+                break;
+
+            case "setboss":
+                if (parts.Length > 1)
+                {
+                    string bossId = string.Join(" ", parts.Skip(1));
+                    if (InventoryDirector.SetActBoss(bossId))
+                    {
+                        LogToConsole($"[color=green]Act boss set to '{bossId}'.[/color]");
+                    }
+                    else
+                    {
+                        LogError($"Failed to set act boss to '{bossId}'. Ensure it is a valid Boss encounter in an active run.", ErrorType.Validation);
+                    }
+                }
+                else
+                {
+                    LogError("Usage: setboss <encounter_id>", ErrorType.Syntax);
+                }
+                break;
+
+            case "restsite":
+                if (InventoryDirector.OpenRestSite())
+                {
+                    SetConsoleVisibility(false);
+                    LogToConsole("[color=green]Opened Rest Site room.[/color]");
+                }
+                else
+                {
+                    LogError("Failed to open Rest Site. Ensure you are in an active run.", ErrorType.NotFound);
+                }
+                break;
+
+            case "treasure":
+                if (InventoryDirector.OpenTreasureRoom())
+                {
+                    SetConsoleVisibility(false);
+                    LogToConsole("[color=green]Opened Treasure room.[/color]");
+                }
+                else
+                {
+                    LogError("Failed to open Treasure room. Ensure you are in an active run.", ErrorType.NotFound);
+                }
+                break;
+
+            case "speed":
+                if (parts.Length > 1 && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float spd))
+                {
+                    float normalized = RuntimeStateManager.SetGameSpeed(spd);
+                    if (Math.Abs(normalized - 1.0f) > 0.05f)
+                    {
+                        _lastNonDefaultGameSpeed = normalized;
+                    }
+                    ConfigManager.SaveConfig();
+                    LogToConsole($"[color=green]Game speed set to {normalized:F2}x.[/color]");
+                }
+                else
+                {
+                    LogToConsole($"[color=yellow]Current Game Speed: {ConfigManager.Current.PreRunTweaks.GameSpeedMultiplier:F2}x[/color]");
+                    LogError("Usage: speed <0.5-4.0>", ErrorType.Syntax);
+                }
+                break;
+
             case "clear":
                 ClearLog();
                 break;
@@ -881,63 +1442,265 @@ public partial class DebugConsole : CanvasLayer
                 {
                     ModLogger.LagDeduplicationEnabled = !ModLogger.LagDeduplicationEnabled;
                 }
-                UpdateLagButton();
                 LogToConsole($"[color=cyan]Lag deduplication filter is now {(ModLogger.LagDeduplicationEnabled ? "ENABLED (consecutive duplicate logs collapsed)" : "DISABLED (all raw logs emitted)")}.[/color]");
                 break;
 
             case "reset":
                 RuntimeStateManager.ResetSessionState();
-                UpdateStatusButtons();
                 LogToConsole("[color=green]Session cheats reset to default state.[/color]");
                 break;
 
             default:
                 GameHelper.ExecuteConsoleCommand(trimmed);
-                LogToConsole($"[color=gray]Dispatched '{trimmed}' to engine command processor.[/color]");
+                LogColored($"Dispatched '{trimmed}' to engine command processor.", "gray");
                 break;
         }
     }
 
+    private static List<Creature> ResolveTargetCreatures(string? targetArg, out string? error)
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(targetArg) ||
+            targetArg.Equals("player", StringComparison.OrdinalIgnoreCase) ||
+            targetArg.Equals("p", StringComparison.OrdinalIgnoreCase) ||
+            targetArg.Equals("self", StringComparison.OrdinalIgnoreCase))
+        {
+            var playerCreature = GameHelper.GetActivePlayer()?.Creature;
+            if (playerCreature == null)
+            {
+                error = "No active player creature found.";
+                return new List<Creature>();
+            }
+            return new List<Creature> { playerCreature };
+        }
+
+        var enemies = GameHelper.GetActiveCombatEnemies();
+        if (enemies == null || enemies.Count == 0)
+        {
+            error = "No active combat enemies found.";
+            return new List<Creature>();
+        }
+
+        if (targetArg.Equals("all", StringComparison.OrdinalIgnoreCase) ||
+            targetArg.Equals("enemies", StringComparison.OrdinalIgnoreCase))
+        {
+            var alive = enemies.Where(e => e != null && !e.IsDead).ToList();
+            if (alive.Count == 0)
+            {
+                error = "No alive combat enemies found.";
+            }
+            return alive;
+        }
+
+        if (int.TryParse(targetArg, out int idx))
+        {
+            if (idx < 0 || idx >= enemies.Count)
+            {
+                error = $"Enemy index {idx} out of range (valid: 0..{enemies.Count - 1}).";
+                return new List<Creature>();
+            }
+            var target = enemies[idx];
+            if (target == null || target.IsDead)
+            {
+                error = $"Enemy at index {idx} is dead or unavailable.";
+                return new List<Creature>();
+            }
+            return new List<Creature> { target };
+        }
+
+        error = $"Invalid target '{targetArg}'. Expected 'player', 'all', or enemy index (0..{enemies.Count - 1}).";
+        return new List<Creature>();
+    }
+
     private const int MaxConsoleLogLines = 500;
 
-    private void LogToConsole(string text)
+    private void DrainPendingLogs()
     {
-        if (_logLabel == null) return;
-        while (_logLabel.GetParagraphCount() >= MaxConsoleLogLines)
+        while (_pendingLogs.TryDequeue(out var item))
         {
-            _logLabel.RemoveParagraph(0);
+            foreach (var entry in ConsoleHelper.CreateColoredEntries(item.Message, item.Color, item.IsWarnOrError))
+            {
+                AppendEntry(entry);
+            }
         }
-        _logLabel.AppendText($"{text}\n");
+    }
+
+    private void AppendEntry(ConsoleHelper.ConsoleLogEntry entry)
+    {
+        _logEntries.Enqueue(entry);
+        while (_logEntries.Count > MaxConsoleLogLines)
+        {
+            _logEntries.Dequeue();
+        }
+
+        if (!_isConsoleVisible || _logLabel == null || !GodotObject.IsInstanceValid(_logLabel))
+        {
+            _logDirty = true;
+            return;
+        }
+
+        if (_logDirty)
+        {
+            RebuildLogView();
+            return;
+        }
+
+        if (!MatchesActiveLogFilter(entry)) return;
+
+        if (_renderedLineCount >= MaxConsoleLogLines + RebuildSlack)
+        {
+            RebuildLogView();
+            return;
+        }
+
+        _logLabel.AppendText($"{entry.Bbcode}\n");
+        _renderedLineCount++;
+    }
+
+    private void LogColored(string plainText, string color, bool isWarnOrError = false, bool alwaysVisible = true)
+    {
+        foreach (var entry in ConsoleHelper.CreateColoredEntries(plainText, color, isWarnOrError, alwaysVisible))
+        {
+            AppendEntry(entry);
+        }
+    }
+
+    private void LogToConsole(string bbcodeText, bool isWarnOrError = false, bool alwaysVisible = true)
+    {
+        var entry = new ConsoleHelper.ConsoleLogEntry(bbcodeText, TextFormatting.CleanBbCode(bbcodeText), isWarnOrError, alwaysVisible);
+        AppendEntry(entry);
+    }
+
+    private bool MatchesActiveLogFilter(ConsoleHelper.ConsoleLogEntry entry)
+    {
+        bool warnOnly = _logLevelFilter != null && _logLevelFilter.Selected == 1;
+        return ConsoleHelper.MatchesFilter(entry, warnOnly, _logSearchInput?.Text);
+    }
+
+    private void RebuildLogView()
+    {
+        if (_logLabel == null || !GodotObject.IsInstanceValid(_logLabel)) return;
+        _logLabel.Clear();
+
+        bool warnOnly = _logLevelFilter != null && _logLevelFilter.Selected == 1;
+        string query = _logSearchInput?.Text ?? "";
+        var matched = new List<string>();
+        foreach (var entry in ConsoleHelper.FilterLogEntries(_logEntries, warnOnly, query))
+        {
+            matched.Add(entry.Bbcode);
+        }
+
+        if (matched.Count > 0)
+        {
+            _logLabel.AppendText(string.Join("\n", matched) + "\n");
+        }
+        _renderedLineCount = matched.Count;
+        _logDirty = false;
+    }
+
+    private void CopyFilteredLogsToClipboard()
+    {
+        bool warnOnly = _logLevelFilter != null && _logLevelFilter.Selected == 1;
+        string query = _logSearchInput?.Text ?? "";
+        var lines = ConsoleHelper.FilterLogEntries(_logEntries, warnOnly, query)
+            .Select(e => e.PlainText)
+            .ToList();
+
+        if (lines.Count > 0)
+        {
+            DisplayServer.ClipboardSet(string.Join("\n", lines));
+            FlashCopyButton($" Copied ({lines.Count})! ");
+        }
+        else
+        {
+            FlashCopyButton(" Nothing to Copy ");
+        }
+    }
+
+    private void FlashCopyButton(string label)
+    {
+        if (_copyLogBtn == null || !GodotObject.IsInstanceValid(_copyLogBtn)) return;
+
+        if (_copyBtnTween != null && GodotObject.IsInstanceValid(_copyBtnTween))
+        {
+            _copyBtnTween.Kill();
+            _copyBtnTween = null;
+        }
+
+        _copyLogBtn.Text = label;
+        float speedScale = 1f / Math.Clamp((float)Engine.TimeScale, 0.1f, 10f);
+        if (Engine.TimeScale <= 0.05) speedScale = 1f;
+
+        _copyBtnTween = _copyLogBtn.CreateTween().SetSpeedScale(speedScale);
+        _copyBtnTween.TweenInterval(1.5);
+        _copyBtnTween.TweenCallback(Callable.From(() =>
+        {
+            if (_copyLogBtn != null && GodotObject.IsInstanceValid(_copyLogBtn))
+            {
+                _copyLogBtn.Text = " Copy Log ";
+            }
+        }));
+    }
+
+    private void HandleTabAutocomplete()
+    {
+        if (_commandInput == null) return;
+        var (completedText, matches) = ConsoleHelper.CompleteInput(_commandInput.Text, ConsoleCommands, GetArgumentCandidates);
+
+        if (completedText != null)
+        {
+            _commandInput.Text = completedText;
+            _commandInput.CaretColumn = completedText.Length;
+        }
+
+        if (matches.Count > 1)
+        {
+            const int maxDisplay = 12;
+            string preview = string.Join(", ", matches.Take(maxDisplay));
+            if (matches.Count > maxDisplay)
+            {
+                preview += $" ... (+{matches.Count - maxDisplay} more)";
+            }
+            LogColored($"Matches: {preview}", "cyan");
+        }
+    }
+
+    private static IEnumerable<string> GetArgumentCandidates(string cmd)
+    {
+        return cmd.ToLowerInvariant() switch
+        {
+            "relic" or "rmrelic" => GameHelper.GetAllRelicIds(),
+            "card" or "handcard" or "rmcard" or "removecard" or "upcard" or "upgradecard" or "exhaustcard" or "exhaust" => GameHelper.GetAllCardIds(),
+            "potion" or "rmpotion" => GameHelper.GetAllPotionIds(),
+            "event" or "eventnow" => GameHelper.GetAllEventIds(),
+            "status" or "power" or "rmstatus" => GameHelper.GetAllPowerInfos().Select(p => p.TypeName),
+            "fight" or "setboss" => GameHelper.GetAllEncounterInfos().Select(e => e.Id),
+            "orb" => GameHelper.GetAllOrbInfos().Select(o => o.Id),
+            "enchant" or "enchantcard" => GameHelper.GetAllEnchantmentIds(),
+            _ => Array.Empty<string>()
+        };
     }
 
     private void LogError(string text, ErrorType type = ErrorType.General)
     {
         string color = ModLogger.GetErrorColor(text, type);
-        LogToConsole($"[color={color}]{text}[/color]");
+        foreach (var entry in ConsoleHelper.CreateColoredEntries(text, color, isWarnOrError: true))
+        {
+            AppendEntry(entry);
+        }
     }
 
     private void ClearLog()
     {
         ModLogger.Flush();
-        if (_logLabel != null)
+        _pendingLogs.Clear();
+        _logEntries.Clear();
+        _renderedLineCount = 0;
+        _logDirty = false;
+        if (_logLabel != null && GodotObject.IsInstanceValid(_logLabel))
         {
             _logLabel.Clear();
-            _logLabel.AppendText("[color=gray]--- Log Cleared ---[/color]\n");
-        }
-    }
-
-    private void ToggleLagFilter()
-    {
-        ModLogger.LagDeduplicationEnabled = !ModLogger.LagDeduplicationEnabled;
-        UpdateLagButton();
-        LogToConsole($"[color=cyan]Lag deduplication filter is now {(ModLogger.LagDeduplicationEnabled ? "ENABLED (consecutive duplicate logs collapsed)" : "DISABLED (all raw logs emitted)")}.[/color]");
-    }
-
-    private void UpdateLagButton()
-    {
-        if (_lagBtn != null)
-        {
-            _lagBtn.Text = ModLogger.LagDeduplicationEnabled ? "Lag: ON" : "Lag: OFF";
+            LogColored("--- Log Cleared ---", "gray");
         }
     }
 
@@ -955,16 +1718,8 @@ public partial class DebugConsole : CanvasLayer
             _ => "white"
         };
 
-        CallDeferred(nameof(DeferredAppendLog), $"[color={color}]{message}[/color]");
-    }
-
-    private void DeferredAppendLog(string bbcode)
-    {
-        LogToConsole(bbcode);
-    }
-
-    private void OnSessionReset()
-    {
-        CallDeferred(nameof(UpdateStatusButtons));
+        bool isWarnOrError = level == LogLevel.Warn || level == LogLevel.Error;
+        _pendingLogs.Enqueue((message, color, isWarnOrError));
+        while (_pendingLogs.Count > MaxConsoleLogLines * 2 && _pendingLogs.TryDequeue(out _)) { }
     }
 }

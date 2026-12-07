@@ -208,7 +208,18 @@ Run("PreRunTweaksConfig: default is non-custom and every tweak flips IsCustomRun
         c => c.EnemyDamageMultiplier = 2.0f,
         c => c.EnemyDefendMultiplier = 2.0f,
         c => c.PotionSlots = 5,
-        c => c.AllowMultipleRelics = true
+        c => c.AllowMultipleRelics = true,
+        c => c.OrbValueMultiplier = 2.0f,
+        c => c.BonusOrbPassiveTriggers = 1,
+        c => c.SummonAmountMultiplier = 2.0f,
+        c => c.BonusCardPlayCount = 1,
+        c => c.BonusXValue = 2,
+        c => c.RestSiteHealMultiplier = 1.5f,
+        c => c.CardUpgradeChanceMultiplier = 2.0f,
+        c => c.GuaranteedPotionDrops = true,
+        c => c.CardRewardPickCount = 2,
+        c => c.UnlimitedShopCardRemoval = true,
+        c => c.AutoRefillShop = true
     };
 
     for (int i = 0; i < mutations.Length; i++)
@@ -217,6 +228,9 @@ Run("PreRunTweaksConfig: default is non-custom and every tweak flips IsCustomRun
         mutations[i](cfg);
         AssertTrue(cfg.IsCustomRun(), $"Mutation #{i} should mark run as custom");
     }
+
+    var speedOnly = new PreRunTweaksConfig { GameSpeedMultiplier = 2.5f };
+    AssertTrue(!speedOnly.IsCustomRun(), "GameSpeedMultiplier is QoL and should not mark run as custom");
 });
 
 Run("PreRunTweaksConfig: Clone deep-copies all fields without sharing nested objects", () =>
@@ -241,6 +255,18 @@ Run("PreRunTweaksConfig: Clone deep-copies all fields without sharing nested obj
         AllowMultipleRelics = true,
         PotionSlots = 5,
         FreeMapNavigation = true,
+        OrbValueMultiplier = 2.5f,
+        BonusOrbPassiveTriggers = 2,
+        SummonAmountMultiplier = 1.75f,
+        BonusCardPlayCount = 1,
+        BonusXValue = 3,
+        RestSiteHealMultiplier = 2.0f,
+        CardUpgradeChanceMultiplier = 3.0f,
+        GuaranteedPotionDrops = true,
+        CardRewardPickCount = 3,
+        UnlimitedShopCardRemoval = true,
+        AutoRefillShop = true,
+        GameSpeedMultiplier = 2.25f,
         EndlessMode = new EndlessModeConfig { Enabled = true, EnemyScalingMultiplier = 2.5f },
         MapNodeDistribution = new MapNodeDistributionConfig
         {
@@ -272,6 +298,18 @@ Run("PreRunTweaksConfig: Clone deep-copies all fields without sharing nested obj
     AssertEqual(true, clone.AllowMultipleRelics);
     AssertEqual(5, clone.PotionSlots);
     AssertEqual(true, clone.FreeMapNavigation);
+    AssertEqual(2.5f, clone.OrbValueMultiplier);
+    AssertEqual(2, clone.BonusOrbPassiveTriggers);
+    AssertEqual(1.75f, clone.SummonAmountMultiplier);
+    AssertEqual(1, clone.BonusCardPlayCount);
+    AssertEqual(3, clone.BonusXValue);
+    AssertEqual(2.0f, clone.RestSiteHealMultiplier);
+    AssertEqual(3.0f, clone.CardUpgradeChanceMultiplier);
+    AssertEqual(true, clone.GuaranteedPotionDrops);
+    AssertEqual(3, clone.CardRewardPickCount);
+    AssertEqual(true, clone.UnlimitedShopCardRemoval);
+    AssertEqual(true, clone.AutoRefillShop);
+    AssertEqual(2.25f, clone.GameSpeedMultiplier);
     AssertEqual(true, clone.EndlessMode.Enabled);
     AssertEqual(2.5f, clone.EndlessMode.EnemyScalingMultiplier);
     AssertEqual(2.0f, clone.MapNodeDistribution.EliteWeightMultiplier);
@@ -281,6 +319,161 @@ Run("PreRunTweaksConfig: Clone deep-copies all fields without sharing nested obj
     clone.MapNodeDistribution.TreasureRoomMultiplier = 1.0f;
     AssertEqual(true, original.EndlessMode.Enabled);
     AssertEqual(3.0f, original.MapNodeDistribution.TreasureRoomMultiplier);
+});
+
+Run("PreRunTweaksConfig: clamps CardRewardPickCount (1..5) and GameSpeedMultiplier (0.5..4.0)", () =>
+{
+    var cfg = new PreRunTweaksConfig();
+    AssertEqual(1, cfg.CardRewardPickCount);
+    AssertEqual(1.0f, cfg.GameSpeedMultiplier);
+
+    cfg.CardRewardPickCount = 0;
+    AssertEqual(1, cfg.CardRewardPickCount);
+    cfg.CardRewardPickCount = 99;
+    AssertEqual(5, cfg.CardRewardPickCount);
+
+    cfg.GameSpeedMultiplier = 0.1f;
+    AssertEqual(0.5f, cfg.GameSpeedMultiplier);
+    cfg.GameSpeedMultiplier = 10.0f;
+    AssertEqual(4.0f, cfg.GameSpeedMultiplier);
+});
+
+Run("GeneralConfig & CombatSandboxConfig: new defaults, JSON roundtrip, and CombatSandbox.Clone", () =>
+{
+    var cfg = new ModConfig();
+    AssertEqual("", cfg.General.QuickInfiniteEnergyKey);
+    AssertEqual("", cfg.General.QuickOneHitKillKey);
+    AssertEqual("", cfg.General.QuickFreeMapNavKey);
+    AssertEqual("", cfg.General.QuickEndTurnKey);
+    AssertEqual("", cfg.General.QuickGameSpeedKey);
+
+    AssertEqual(false, cfg.CombatSandbox.InfiniteStars);
+    AssertEqual(false, cfg.CombatSandbox.KeepBlockBetweenTurns);
+    AssertEqual(false, cfg.CombatSandbox.NoEtherealExhaust);
+    AssertEqual(false, cfg.CombatSandbox.NoCardAfflictions);
+
+    cfg.General.QuickGameSpeedKey = "F8";
+    cfg.CombatSandbox.InfiniteStars = true;
+    cfg.CombatSandbox.KeepBlockBetweenTurns = true;
+    cfg.CombatSandbox.NoEtherealExhaust = true;
+    cfg.CombatSandbox.NoCardAfflictions = true;
+
+    string json = JsonSerializer.Serialize(cfg, jsonOptions);
+    var roundTripped = JsonSerializer.Deserialize<ModConfig>(json, jsonOptions)!;
+    AssertEqual("F8", roundTripped.General.QuickGameSpeedKey);
+    AssertEqual(true, roundTripped.CombatSandbox.InfiniteStars);
+    AssertEqual(true, roundTripped.CombatSandbox.KeepBlockBetweenTurns);
+    AssertEqual(true, roundTripped.CombatSandbox.NoEtherealExhaust);
+    AssertEqual(true, roundTripped.CombatSandbox.NoCardAfflictions);
+
+    var sandboxClone = cfg.CombatSandbox.Clone();
+    sandboxClone.InfiniteStars = false;
+    AssertEqual(true, cfg.CombatSandbox.InfiniteStars);
+});
+
+Run("ModMath: orb, summon, rest site heal, and upgrade odds scaling", () =>
+{
+    AssertEqual(8m, ModMath.ComputeOrbValue(8m, 1.0f));
+    AssertEqual(16m, ModMath.ComputeOrbValue(8m, 2.0f));
+    AssertEqual(0m, ModMath.ComputeOrbValue(8m, -1.0f));
+
+    AssertEqual(10m, ModMath.ComputeSummonAmount(10m, 1.0f));
+    AssertEqual(15m, ModMath.ComputeSummonAmount(10m, 1.5f));
+    AssertEqual(0m, ModMath.ComputeSummonAmount(10m, 0.0f));
+
+    AssertEqual(24m, ModMath.ComputeRestSiteHeal(24m, 1.0f));
+    AssertEqual(36m, ModMath.ComputeRestSiteHeal(24m, 1.5f));
+    AssertEqual(0m, ModMath.ComputeRestSiteHeal(24m, 0.0f));
+
+    AssertEqual(0.25m, ModMath.ComputeCardUpgradeOdds(0.25m, 1.0f));
+    AssertEqual(0.50m, ModMath.ComputeCardUpgradeOdds(0.25m, 2.0f));
+    AssertEqual(1.0m, ModMath.ComputeCardUpgradeOdds(0.25m, 10.0f));
+    AssertEqual(0.0m, ModMath.ComputeCardUpgradeOdds(0.50m, 0.0f));
+});
+
+Run("ConsoleHelper: command completion handles single, prefix, and no-match cases", () =>
+{
+    var commands = new[] { "relic", "rmrelic", "restsite", "reset", "god" };
+
+    var (single, singleMatches) = ConsoleHelper.CompleteInput("go", commands, null);
+    AssertEqual("god ", single);
+    AssertEqual(1, singleMatches.Count);
+
+    var (lcp, multiMatches) = ConsoleHelper.CompleteInput("re", commands, null);
+    AssertEqual(null, lcp);
+    AssertEqual(3, multiMatches.Count);
+
+    var (lcp2, resMatches) = ConsoleHelper.CompleteInput("res", commands, null);
+    AssertEqual(null, lcp2);
+    AssertEqual(2, resMatches.Count);
+
+    var (lcpExtended, lcpExtMatches) = ConsoleHelper.CompleteInput("s", new[] { "setgold", "setboss", "god" }, null);
+    AssertEqual("set", lcpExtended);
+    AssertEqual(2, lcpExtMatches.Count);
+
+    var (none, noneMatches) = ConsoleHelper.CompleteInput("xyz", commands, null);
+    AssertEqual(null, none);
+    AssertEqual(0, noneMatches.Count);
+});
+
+Run("ConsoleHelper: argument completion supports prefix, substring fallback, and LCP", () =>
+{
+    var commands = new[] { "relic", "card" };
+    IEnumerable<string> Provider(string cmd) => cmd == "relic"
+        ? new[] { "Vajra", "Anchor", "Akabeko", "BurningBlood", "BlackBlood" }
+        : Array.Empty<string>();
+
+    var (singleArg, singleMatches) = ConsoleHelper.CompleteInput("relic vaj", commands, Provider);
+    AssertEqual("relic Vajra", singleArg);
+    AssertEqual(1, singleMatches.Count);
+
+    var (lcpArg, aMatches) = ConsoleHelper.CompleteInput("relic a", commands, Provider);
+    AssertEqual(null, lcpArg);
+    AssertEqual(2, aMatches.Count);
+
+    var (subArg, subMatches) = ConsoleHelper.CompleteInput("relic blood", commands, Provider);
+    AssertEqual(null, subArg);
+    AssertEqual(2, subMatches.Count);
+});
+
+Run("ConsoleHelper: FilterLogEntries and AlwaysVisible entries", () =>
+{
+    var entries = new[]
+    {
+        new ConsoleHelper.ConsoleLogEntry("[color=white]Loaded config[/color]", "Loaded config", false),
+        new ConsoleHelper.ConsoleLogEntry("[color=yellow]Warn: missing relic[/color]", "Warn: missing relic", true),
+        new ConsoleHelper.ConsoleLogEntry("[color=red]Error: failed patch[/color]", "Error: failed patch", true),
+        new ConsoleHelper.ConsoleLogEntry("[color=cyan][System][/color]", "[System]", false, AlwaysVisible: true)
+    };
+
+    var allRelic = System.Linq.Enumerable.ToList(ConsoleHelper.FilterLogEntries(entries, false, "RELIC"));
+    AssertEqual(2, allRelic.Count);
+    AssertEqual("Warn: missing relic", allRelic[0].PlainText);
+    AssertEqual("[System]", allRelic[1].PlainText);
+
+    var warnOnly = System.Linq.Enumerable.ToList(ConsoleHelper.FilterLogEntries(entries, true, null));
+    AssertEqual(3, warnOnly.Count);
+
+    var warnSearch = System.Linq.Enumerable.ToList(ConsoleHelper.FilterLogEntries(entries, true, "patch"));
+    AssertEqual(2, warnSearch.Count);
+    AssertEqual("Error: failed patch", warnSearch[0].PlainText);
+    AssertEqual("[System]", warnSearch[1].PlainText);
+});
+
+Run("ConsoleHelper: EscapeBbCode and CreateColoredEntries escape brackets and split multi-line logs", () =>
+{
+    AssertEqual("[lb]AIOTweaks] [lb]WARN] test", ConsoleHelper.EscapeBbCode("[AIOTweaks] [WARN] test"));
+    AssertEqual("", ConsoleHelper.EscapeBbCode(null));
+
+    var colored = System.Linq.Enumerable.ToList(
+        ConsoleHelper.CreateColoredEntries("line1 [tag]\r\nline2 [other]", "yellow", true));
+    AssertEqual(2, colored.Count);
+    AssertEqual("[color=yellow]line1 [lb]tag][/color]", colored[0].Bbcode);
+    AssertEqual("line1 [tag]", colored[0].PlainText);
+    AssertEqual(true, colored[0].IsWarnOrError);
+    AssertEqual("[color=yellow]line2 [lb]other][/color]", colored[1].Bbcode);
+    AssertEqual("line2 [other]", colored[1].PlainText);
+    AssertEqual(true, colored[1].IsWarnOrError);
 });
 
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");

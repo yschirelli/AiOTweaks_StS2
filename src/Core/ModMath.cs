@@ -92,4 +92,45 @@ public static class ModMath
 
         return basePrice;
     }
+
+    public static decimal ComputeOrbValue(decimal amount, float multiplier)
+    {
+        if (amount <= 0m || Math.Abs(multiplier - 1.0f) <= 0.001f)
+        {
+            return amount;
+        }
+
+        return Math.Max(0m, (decimal)Math.Round((double)amount * multiplier));
+    }
+
+    public static decimal ComputeSummonAmount(decimal amount, float multiplier)
+    {
+        if (amount <= 0m || Math.Abs(multiplier - 1.0f) <= 0.001f)
+        {
+            return amount;
+        }
+
+        return Math.Max(0m, (decimal)Math.Round((double)amount * multiplier));
+    }
+
+    public static decimal ComputeRestSiteHeal(decimal amount, float multiplier)
+    {
+        if (amount <= 0m || Math.Abs(multiplier - 1.0f) <= 0.001f)
+        {
+            return amount;
+        }
+
+        return Math.Max(0m, (decimal)Math.Round((double)amount * multiplier));
+    }
+
+    public static decimal ComputeCardUpgradeOdds(decimal originalOdds, float multiplier)
+    {
+        if (Math.Abs(multiplier - 1.0f) <= 0.001f)
+        {
+            return Math.Clamp(originalOdds, 0m, 1m);
+        }
+
+        decimal scaled = originalOdds * (decimal)Math.Max(0f, multiplier);
+        return Math.Clamp(scaled, 0m, 1m);
+    }
 }
