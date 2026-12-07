@@ -40,30 +40,29 @@ public partial class ModSettingsDialog : CanvasLayer
     {
         var root = new VBoxContainer
         {
-            Name = "Available Cards",
+            Name = "Catalog",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
         root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
-        titleBox.AddChild(new Label { Text = "Available Cards:", Modulate = new Color(0.4f, 0.8f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+        titleBox.AddChild(new Label { Text = "Cards:", Modulate = new Color(0.4f, 0.8f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
         
-        var addAllBtn = new Button { Text = " Add All to Deck " };
-        addAllBtn.Pressed += () => 
-        {
-            var confirm = new ConfirmationDialog { Title = "Confirm Add All", DialogText = "Are you sure you want to add one of every card to your deck?" };
-            confirm.Confirmed += () => { CardDirector.AddCardToDeck("all"); RefreshRealTimeCardTabs(); };
-            AddChild(confirm);
-            confirm.PopupCentered();
-        };
+        var addAllBtn = new Button { Text = " Add All " };
+        addAllBtn.Pressed += () => ShowConfirmModal(
+            "Add All Cards",
+            "Add one of every card to your deck?",
+            () => { CardDirector.AddCardToDeck("all"); RefreshRealTimeCardTabs(); },
+            confirmText: "Add All",
+            isDestructive: false);
         titleBox.AddChild(addAllBtn);
         root.AddChild(titleBox);
 
         var filterRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         var searchInput = new LineEdit
         {
-            PlaceholderText = "Search cards (e.g. 'Strike', 'Bash', 'DemonForm')...",
+            PlaceholderText = "Search cards...",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             ClearButtonEnabled = true
         };
@@ -81,8 +80,8 @@ public partial class ModSettingsDialog : CanvasLayer
         var charPools = GameHelper.GetAvailableCharacterCardPools();
         var selectedPools = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        poolPopup.AddItem("Select All Pools", 0);
-        poolPopup.AddItem("Clear All Pools", 1);
+        poolPopup.AddItem("Select All", 0);
+        poolPopup.AddItem("Clear", 1);
         poolPopup.AddSeparator();
 
         int poolItemOffset = 3;
@@ -130,7 +129,7 @@ public partial class ModSettingsDialog : CanvasLayer
             }
             else
             {
-                poolFilterButton.Text = $"{selectedPools.Count} Pools Selected";
+                poolFilterButton.Text = $"{selectedPools.Count} Pools";
             }
         }
 
@@ -144,8 +143,8 @@ public partial class ModSettingsDialog : CanvasLayer
         typePopup.HideOnCheckableItemSelection = false;
 
         var selectedTypes = new System.Collections.Generic.HashSet<MegaCrit.Sts2.Core.Entities.Cards.CardType>();
-        typePopup.AddItem("Select All Types", 0);
-        typePopup.AddItem("Clear All Types", 1);
+        typePopup.AddItem("Select All", 0);
+        typePopup.AddItem("Clear", 1);
         typePopup.AddSeparator();
 
         var cardTypes = new[] 
@@ -176,7 +175,7 @@ public partial class ModSettingsDialog : CanvasLayer
             }
             else
             {
-                typeFilterButton.Text = $"{selectedTypes.Count} Types Selected";
+                typeFilterButton.Text = $"{selectedTypes.Count} Types";
             }
         }
 
@@ -190,8 +189,8 @@ public partial class ModSettingsDialog : CanvasLayer
         rarityPopup.HideOnCheckableItemSelection = false;
 
         var selectedRarities = new System.Collections.Generic.HashSet<MegaCrit.Sts2.Core.Entities.Cards.CardRarity>();
-        rarityPopup.AddItem("Select All Rarities", 0);
-        rarityPopup.AddItem("Clear All Rarities", 1);
+        rarityPopup.AddItem("Select All", 0);
+        rarityPopup.AddItem("Clear", 1);
         rarityPopup.AddSeparator();
 
         var cardRarities = new[]
@@ -224,7 +223,7 @@ public partial class ModSettingsDialog : CanvasLayer
             }
             else
             {
-                rarityFilterButton.Text = $"{selectedRarities.Count} Rarities Selected";
+                rarityFilterButton.Text = $"{selectedRarities.Count} Rarities";
             }
         }
 
@@ -376,13 +375,13 @@ public partial class ModSettingsDialog : CanvasLayer
             actionGrid.AddThemeConstantOverride("v_separation", 4);
 
             string cardId = c;
-            var addBtn = new Button { Text = "+Deck", TooltipText = "Add to Master Deck (and active Draw Pile in combat)" };
+            var addBtn = new Button { Text = "+Deck", TooltipText = "Add to deck" };
             addBtn.Pressed += () => { CardDirector.AddCardToDeck(cardId); RefreshRealTimeCardTabs(); };
-            var addUpBtn = new Button { Text = "+Deck(Up)", TooltipText = "Add Upgraded to Master Deck" };
+            var addUpBtn = new Button { Text = "+Deck(Up)", TooltipText = "Add upgraded to deck" };
             addUpBtn.Pressed += () => { CardDirector.AddCardToDeck(cardId, true); RefreshRealTimeCardTabs(); };
-            var handBtn = new Button { Text = "+Hand", TooltipText = "Spawn directly into combat Hand" };
+            var handBtn = new Button { Text = "+Hand", TooltipText = "Add to hand" };
             handBtn.Pressed += () => { CardDirector.SpawnCardInHand(cardId); RefreshRealTimeCardTabs(); };
-            var enchBtn = new Button { Text = "Enchant", TooltipText = "Apply custom enchantment" };
+            var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
             enchBtn.Pressed += () => 
             {
                 var inst = canonical != null ? GameHelper.CreateCardForPlayer(canonical) : null;
@@ -530,23 +529,29 @@ public partial class ModSettingsDialog : CanvasLayer
         
         var rmAllBtn = new Button { Text = " Remove All " };
         rmAllBtn.Pressed += () => ShowDeckConfirmation(
-            "Confirm Remove All Cards",
-            "Are you sure you want to remove all cards from your master deck?",
-            () => CardDirector.RemoveCardFromDeck("all"));
+            "Remove All Cards",
+            "Remove all cards from your deck?",
+            () => CardDirector.RemoveCardFromDeck("all"),
+            confirmText: "Remove All",
+            isDestructive: true);
         titleBox.AddChild(rmAllBtn);
 
         var upgradeAllBtn = new Button { Text = " Upgrade All " };
         upgradeAllBtn.Pressed += () => ShowDeckConfirmation(
-            "Confirm Upgrade All",
-            "Are you sure you want to upgrade all upgradeable cards in your master deck?",
-            () => CardDirector.UpgradeAllCardsInDeck());
+            "Upgrade All",
+            "Upgrade all upgradable cards in your deck?",
+            () => CardDirector.UpgradeAllCardsInDeck(),
+            confirmText: "Upgrade All",
+            isDestructive: false);
         titleBox.AddChild(upgradeAllBtn);
 
-        var removeCursesBtn = new Button { Text = " Remove Curses/Statuses " };
+        var removeCursesBtn = new Button { Text = " Purge Curses " };
         removeCursesBtn.Pressed += () => ShowDeckConfirmation(
-            "Confirm Remove Curses/Statuses",
-            "Are you sure you want to remove all Curse and Status cards from your deck and combat piles?",
-            () => CardDirector.RemoveAllCursesAndStatuses());
+            "Purge Curses & Statuses",
+            "Remove all Curses and Statuses?",
+            () => CardDirector.RemoveAllCursesAndStatuses(),
+            confirmText: "Purge Curses",
+            isDestructive: true);
         titleBox.AddChild(removeCursesBtn);
 
         var refreshBtn = new Button { Text = " Refresh " };
@@ -587,7 +592,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private Control BuildDrawPileSubTab()
     {
-        var root = new VBoxContainer { Name = "Draw Pile", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        var root = new VBoxContainer { Name = "Draw", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
@@ -609,7 +614,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private Control BuildDiscardPileSubTab()
     {
-        var root = new VBoxContainer { Name = "Discard Pile", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        var root = new VBoxContainer { Name = "Discard", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
@@ -631,7 +636,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private Control BuildExhaustPileSubTab()
     {
-        var root = new VBoxContainer { Name = "Exhaust Pile", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        var root = new VBoxContainer { Name = "Exhaust", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
@@ -662,11 +667,11 @@ public partial class ModSettingsDialog : CanvasLayer
         var exhaustCards = GameHelper.GetPlayerExhaustPileCards();
         bool inCombat = GameHelper.IsInCombat();
 
-        if (_deckTitleLabel != null) _deckTitleLabel.Text = $"Current Deck ({deckCards?.Count ?? 0} cards):";
-        if (_handTitleLabel != null) _handTitleLabel.Text = inCombat ? $"Combat Hand ({handCards?.Count ?? 0} cards):" : "Combat Hand (Not in combat):";
-        if (_drawTitleLabel != null) _drawTitleLabel.Text = inCombat ? $"Draw Pile ({drawCards?.Count ?? 0} cards):" : "Draw Pile (Not in combat):";
-        if (_discardTitleLabel != null) _discardTitleLabel.Text = inCombat ? $"Discard Pile ({discardCards?.Count ?? 0} cards):" : "Discard Pile (Not in combat):";
-        if (_exhaustTitleLabel != null) _exhaustTitleLabel.Text = inCombat ? $"Exhaust Pile ({exhaustCards?.Count ?? 0} cards):" : "Exhaust Pile (Not in combat):";
+        if (_deckTitleLabel != null) _deckTitleLabel.Text = $"Deck ({deckCards?.Count ?? 0})";
+        if (_handTitleLabel != null) _handTitleLabel.Text = inCombat ? $"Hand ({handCards?.Count ?? 0})" : "Hand (Not in combat)";
+        if (_drawTitleLabel != null) _drawTitleLabel.Text = inCombat ? $"Draw ({drawCards?.Count ?? 0})" : "Draw (Not in combat)";
+        if (_discardTitleLabel != null) _discardTitleLabel.Text = inCombat ? $"Discard ({discardCards?.Count ?? 0})" : "Discard (Not in combat)";
+        if (_exhaustTitleLabel != null) _exhaustTitleLabel.Text = inCombat ? $"Exhaust ({exhaustCards?.Count ?? 0})" : "Exhaust (Not in combat)";
 
         RefreshGrid(_deckGrid, deckCards, true, "deck");
         RefreshGrid(_handGrid, handCards, false, "hand");
@@ -756,7 +761,7 @@ public partial class ModSettingsDialog : CanvasLayer
         {
             var noticeLabel = new Label
             {
-                Text = "No active run detected.\nStart or resume a run to view your cards.",
+                Text = "Start a run to view cards.",
                 Modulate = new Color(0.8f, 0.8f, 0.8f, 0.7f),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 CustomMinimumSize = new Vector2(400, 80),
@@ -770,7 +775,7 @@ public partial class ModSettingsDialog : CanvasLayer
         {
             var combatNotice = new Label
             {
-                Text = "Combat piles are inactive outside of battle.\nEnter a combat encounter to view and manage cards in this pile.",
+                Text = "Enter combat to view this pile.",
                 Modulate = new Color(1f, 0.8f, 0.4f, 0.8f),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 CustomMinimumSize = new Vector2(450, 80),
@@ -782,7 +787,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
         if (cards == null || cards.Count == 0)
         {
-            string emptyMsg = isDeck ? "Your master deck is currently empty." : $"Your {pileType} pile is currently empty.";
+            string emptyMsg = isDeck ? "Deck is empty." : $"{pileType} pile is empty.";
             var emptyLabel = new Label
             {
                 Text = emptyMsg,
@@ -955,24 +960,24 @@ public partial class ModSettingsDialog : CanvasLayer
             {
                 if (inCombat)
                 {
-                    var handBtn = new Button { Text = "+Hand", TooltipText = "Spawn copy in Hand" };
+                    var handBtn = new Button { Text = "+Hand", TooltipText = "Add copy to hand" };
                     handBtn.Pressed += () => { CardDirector.SpawnCardInHand(targetCard.GetType().Name); RefreshRealTimeCardTabs(); };
-                    var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Force Exhaust from active combat" };
+                    var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Exhaust card" };
                     exhaustBtn.Pressed += () => { CardDirector.ExhaustCard(targetCard); RefreshRealTimeCardTabs(); };
                     actionGrid.AddChild(handBtn);
                     actionGrid.AddChild(exhaustBtn);
                 }
 
-                var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle Upgrade" };
+                var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle upgrade" };
                 upBtn.Pressed += () => { CardDirector.ToggleUpgradeCard(targetCard); RefreshRealTimeCardTabs(); };
-                var rmBtn = new Button { Text = "Remove", TooltipText = "Remove from Deck" };
+                var rmBtn = new Button { Text = "Remove", TooltipText = "Remove card" };
                 rmBtn.Pressed += () => { CardDirector.RemoveCard(targetCard); RefreshRealTimeCardTabs(); };
                 actionGrid.AddChild(upBtn);
                 actionGrid.AddChild(rmBtn);
 
-                var attrBtn = new Button { Text = "Attrs", TooltipText = "View and toggle attributes (Ethereal, Exhaust, Eternal, Unplayable, etc.)" };
+                var attrBtn = new Button { Text = "Attrs", TooltipText = "Toggle keywords" };
                 attrBtn.Pressed += () => ShowAttributePicker(targetCard);
-                var enchBtn = new Button { Text = "Enchant", TooltipText = "Apply custom enchantment" };
+                var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
                 enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
                 actionGrid.AddChild(attrBtn);
                 actionGrid.AddChild(enchBtn);
@@ -981,28 +986,28 @@ public partial class ModSettingsDialog : CanvasLayer
 
                 if (targetCard.Enchantment != null)
                 {
-                    var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment from card" };
+                    var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment" };
                     disBtn.Pressed += () => { CardDirector.ClearEnchantment(targetCard); RefreshRealTimeCardTabs(); };
                     actionGrid.AddChild(disBtn);
                 }
             }
             else if (pileType == "hand")
             {
-                var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Force Exhaust card to Exhaust Pile" };
+                var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Exhaust card" };
                 exhaustBtn.Pressed += () => { CardDirector.ExhaustCard(targetCard); RefreshRealTimeCardTabs(); };
-                var rmBtn = new Button { Text = "Remove", TooltipText = "Remove from combat & run" };
+                var rmBtn = new Button { Text = "Remove", TooltipText = "Remove card" };
                 rmBtn.Pressed += () => { CardDirector.RemoveCard(targetCard); RefreshRealTimeCardTabs(); };
                 actionGrid.AddChild(exhaustBtn);
                 actionGrid.AddChild(rmBtn);
 
-                var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle Upgrade" };
+                var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle upgrade" };
                 upBtn.Pressed += () => { CardDirector.ToggleUpgradeCard(targetCard); RefreshRealTimeCardTabs(); };
-                var attrBtn = new Button { Text = "Attrs", TooltipText = "View and toggle attributes (Ethereal, Exhaust, Eternal, Unplayable, etc.)" };
+                var attrBtn = new Button { Text = "Attrs", TooltipText = "Toggle keywords" };
                 attrBtn.Pressed += () => ShowAttributePicker(targetCard);
                 actionGrid.AddChild(upBtn);
                 actionGrid.AddChild(attrBtn);
 
-                var enchBtn = new Button { Text = "Enchant", TooltipText = "Apply custom enchantment" };
+                var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
                 enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
                 actionGrid.AddChild(enchBtn);
 
@@ -1010,30 +1015,30 @@ public partial class ModSettingsDialog : CanvasLayer
 
                 if (targetCard.Enchantment != null)
                 {
-                    var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment from card" };
+                    var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment" };
                     disBtn.Pressed += () => { CardDirector.ClearEnchantment(targetCard); RefreshRealTimeCardTabs(); };
                     actionGrid.AddChild(disBtn);
                 }
             }
             else if (pileType == "draw" || pileType == "discard")
             {
-                var handBtn = new Button { Text = "Draw", TooltipText = "Draw directly into Hand" };
+                var handBtn = new Button { Text = "Draw", TooltipText = "Draw to hand" };
                 handBtn.Pressed += () => { CardDirector.DrawCardToHand(targetCard); RefreshRealTimeCardTabs(); };
-                var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Force Exhaust to Exhaust Pile" };
+                var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Exhaust card" };
                 exhaustBtn.Pressed += () => { CardDirector.ExhaustCard(targetCard); RefreshRealTimeCardTabs(); };
                 actionGrid.AddChild(handBtn);
                 actionGrid.AddChild(exhaustBtn);
 
-                var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle Upgrade" };
+                var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle upgrade" };
                 upBtn.Pressed += () => { CardDirector.ToggleUpgradeCard(targetCard); RefreshRealTimeCardTabs(); };
-                var rmBtn = new Button { Text = "Remove", TooltipText = "Remove from combat & run" };
+                var rmBtn = new Button { Text = "Remove", TooltipText = "Remove card" };
                 rmBtn.Pressed += () => { CardDirector.RemoveCard(targetCard); RefreshRealTimeCardTabs(); };
                 actionGrid.AddChild(upBtn);
                 actionGrid.AddChild(rmBtn);
 
-                var attrBtn = new Button { Text = "Attrs", TooltipText = "View and toggle attributes (Ethereal, Exhaust, Eternal, Unplayable, etc.)" };
+                var attrBtn = new Button { Text = "Attrs", TooltipText = "Toggle keywords" };
                 attrBtn.Pressed += () => ShowAttributePicker(targetCard);
-                var enchBtn = new Button { Text = "Enchant", TooltipText = "Apply custom enchantment" };
+                var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
                 enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
                 actionGrid.AddChild(attrBtn);
                 actionGrid.AddChild(enchBtn);
@@ -1042,28 +1047,28 @@ public partial class ModSettingsDialog : CanvasLayer
 
                 if (targetCard.Enchantment != null)
                 {
-                    var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment from card" };
+                    var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment" };
                     disBtn.Pressed += () => { CardDirector.ClearEnchantment(targetCard); RefreshRealTimeCardTabs(); };
                     actionGrid.AddChild(disBtn);
                 }
             }
             else if (pileType == "exhaust")
             {
-                var handBtn = new Button { Text = "Draw to Hand", TooltipText = "Recover exhausted card directly into Hand" };
+                var handBtn = new Button { Text = "Draw to Hand", TooltipText = "Recover to hand" };
                 handBtn.Pressed += () => { CardDirector.DrawCardToHand(targetCard); RefreshRealTimeCardTabs(); };
-                var rmBtn = new Button { Text = "Remove", TooltipText = "Remove from combat & run" };
+                var rmBtn = new Button { Text = "Remove", TooltipText = "Remove card" };
                 rmBtn.Pressed += () => { CardDirector.RemoveCard(targetCard); RefreshRealTimeCardTabs(); };
                 actionGrid.AddChild(handBtn);
                 actionGrid.AddChild(rmBtn);
 
-                var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle Upgrade" };
+                var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle upgrade" };
                 upBtn.Pressed += () => { CardDirector.ToggleUpgradeCard(targetCard); RefreshRealTimeCardTabs(); };
-                var attrBtn = new Button { Text = "Attrs", TooltipText = "View and toggle attributes (Ethereal, Exhaust, Eternal, Unplayable, etc.)" };
+                var attrBtn = new Button { Text = "Attrs", TooltipText = "Toggle keywords" };
                 attrBtn.Pressed += () => ShowAttributePicker(targetCard);
                 actionGrid.AddChild(upBtn);
                 actionGrid.AddChild(attrBtn);
 
-                var enchBtn = new Button { Text = "Enchant", TooltipText = "Apply custom enchantment" };
+                var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
                 enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
                 actionGrid.AddChild(enchBtn);
 
@@ -1071,7 +1076,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
                 if (targetCard.Enchantment != null)
                 {
-                    var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment from card" };
+                    var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment" };
                     disBtn.Pressed += () => { CardDirector.ClearEnchantment(targetCard); RefreshRealTimeCardTabs(); };
                     actionGrid.AddChild(disBtn);
                 }
@@ -1084,205 +1089,500 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private void ShowEnchantmentPicker(MegaCrit.Sts2.Core.Models.CardModel card)
     {
-        var dialog = new ConfirmationDialog
-        {
-            Title = $"Enchant: {(!string.IsNullOrWhiteSpace(card.Title) ? card.Title : card.GetType().Name)}",
-            Size = new Vector2I(380, 220)
-        };
-
-        var vbox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        dialog.AddChild(vbox);
-
-        vbox.AddChild(new Label { Text = "Choose Enchantment:", Modulate = new Color(0.9f, 0.7f, 1f) });
-
-        var enchDropdown = new OptionButton { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        string cardTitle = !string.IsNullOrWhiteSpace(card.Title) ? card.Title : card.GetType().Name;
         var allEnchantments = GameHelper.GetAllEnchantmentIds();
-        
-        int selectedIdx = 0;
-        for (int i = 0; i < allEnchantments.Count; i++)
-        {
-            var eId = allEnchantments[i];
-            var model = GameHelper.FindCanonicalEnchantmentModel(eId);
-            string title = model?.Title?.GetFormattedText() ?? "";
-            string displayName = !string.IsNullOrWhiteSpace(title) ? $"{title} ({eId})" : eId;
-            enchDropdown.AddItem(displayName, i);
-            enchDropdown.SetItemMetadata(i, eId);
 
-            if (card.Enchantment != null && card.Enchantment.GetType().Name.Equals(eId, StringComparison.OrdinalIgnoreCase))
-            {
-                selectedIdx = i;
-            }
-        }
-        if (enchDropdown.ItemCount > 0)
-        {
-            enchDropdown.Selected = selectedIdx;
-        }
-        vbox.AddChild(enchDropdown);
+        var body = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", 8);
 
-        var amountRow = new HBoxContainer();
-        amountRow.AddChild(new Label { Text = "Amount / Multiplier: ", CustomMinimumSize = new Vector2(140, 0) });
+        var topRow = new HBoxContainer();
+        topRow.AddThemeConstantOverride("separation", 8);
+        var searchInput = new LineEdit
+        {
+            PlaceholderText = "Search enchantments...",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClearButtonEnabled = true
+        };
+        topRow.AddChild(searchInput);
+        topRow.AddChild(new Label { Text = "Amount:", Modulate = new Color(0.78f, 0.84f, 0.94f) });
         var amountSpin = new SpinBox
         {
             MinValue = 1,
             MaxValue = 999,
             Step = 1,
             Value = card.Enchantment?.Amount > 0 ? card.Enchantment.Amount : 1,
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+            CustomMinimumSize = new Vector2(88, 0),
+            TooltipText = "Enchantment stack/value amount"
         }.MakeNumericOnly();
-        amountRow.AddChild(amountSpin);
-        vbox.AddChild(amountRow);
+        topRow.AddChild(amountSpin);
+        body.AddChild(topRow);
 
-        var descLabel = new Label
+        var scroll = new ScrollContainer
         {
-            Text = "",
-            Modulate = new Color(0.8f, 0.8f, 0.8f, 0.85f),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        var grid = new GridContainer
+        {
+            Columns = 2,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        grid.AddThemeConstantOverride("h_separation", 8);
+        grid.AddThemeConstantOverride("v_separation", 8);
+        scroll.AddChild(grid);
+        body.AddChild(scroll);
+
+        var previewPanel = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        previewPanel.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+        {
+            BgColor = new Color(0.08f, 0.09f, 0.14f, 0.96f),
+            BorderColor = new Color(0.45f, 0.34f, 0.62f, 0.8f),
+            BorderWidthLeft = 1,
+            BorderWidthRight = 1,
+            BorderWidthTop = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 5,
+            CornerRadiusTopRight = 5,
+            CornerRadiusBottomLeft = 5,
+            CornerRadiusBottomRight = 5,
+            ContentMarginLeft = 10,
+            ContentMarginRight = 10,
+            ContentMarginTop = 8,
+            ContentMarginBottom = 8
+        });
+        var previewHBox = new HBoxContainer();
+        previewHBox.AddThemeConstantOverride("separation", 10);
+        var previewIcon = new TextureRect
+        {
+            CustomMinimumSize = new Vector2(28, 28),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+        };
+        previewHBox.AddChild(previewIcon);
+        var previewTextBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        previewTextBox.AddThemeConstantOverride("separation", 2);
+        var previewTitle = new Label { Modulate = new Color(0.90f, 0.68f, 1f) };
+        var previewDesc = new RichTextLabel
+        {
+            BbcodeEnabled = true,
+            FitContent = true,
+            ScrollActive = false,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            CustomMinimumSize = new Vector2(360, 40)
+            CustomMinimumSize = new Vector2(0, 38)
         };
-        vbox.AddChild(descLabel);
+        previewTextBox.AddChild(previewTitle);
+        previewTextBox.AddChild(previewDesc);
+        previewHBox.AddChild(previewTextBox);
+        previewPanel.AddChild(previewHBox);
+        body.AddChild(previewPanel);
 
-        Action updateDesc = () =>
+        string selectedId = "";
+        var cards = new List<(string Id, string SearchText, string Title, string FormattedDesc, Texture2D? Icon, FormattedTooltipPanel Panel, StyleBoxFlat Style)>();
+
+        static void ApplySelectionStyle(StyleBoxFlat style, bool selected)
         {
-            int idx = enchDropdown.Selected;
-            if (idx >= 0 && idx < enchDropdown.ItemCount)
+            style.BgColor = selected ? new Color(0.17f, 0.13f, 0.25f, 0.98f) : new Color(0.10f, 0.11f, 0.16f, 0.92f);
+            style.BorderColor = selected ? new Color(0.85f, 0.55f, 1f, 1f) : new Color(0.24f, 0.28f, 0.38f, 0.85f);
+        }
+
+        void SelectEnchantment(string targetId)
+        {
+            selectedId = targetId;
+            foreach (var item in cards)
             {
-                string eId = enchDropdown.GetItemMetadata(idx).AsString();
-                var model = GameHelper.FindCanonicalEnchantmentModel(eId);
-                string desc = model?.DynamicDescription?.GetFormattedText() ?? model?.DynamicExtraCardText?.GetFormattedText() ?? "";
-                descLabel.Text = !string.IsNullOrWhiteSpace(desc) ? desc : "No description available.";
+                bool isSelected = item.Id.Equals(selectedId, StringComparison.OrdinalIgnoreCase);
+                ApplySelectionStyle(item.Style, isSelected);
+                if (isSelected)
+                {
+                    previewIcon.Texture = item.Icon;
+                    previewIcon.Visible = item.Icon != null;
+                    previewTitle.Text = item.Title;
+                    previewDesc.Text = !string.IsNullOrWhiteSpace(item.FormattedDesc)
+                        ? item.FormattedDesc
+                        : "[color=#99AAB5]No description.[/color]";
+                }
+            }
+        }
+
+        void ApplySelectedEnchantment()
+        {
+            if (string.IsNullOrWhiteSpace(selectedId)) return;
+            CardDirector.EnchantCard(card, selectedId, (decimal)amountSpin.Value);
+            RefreshRealTimeCardTabs();
+            CloseActiveModal();
+        }
+
+        string initialId = allEnchantments.FirstOrDefault() ?? "";
+        foreach (string eId in allEnchantments)
+        {
+            var model = GameHelper.FindCanonicalEnchantmentModel(eId);
+            string title = GameHelper.GetEnchantmentTitle(model, eId);
+            string rawDesc = GameHelper.GetEnchantmentDescription(model);
+            string cleanDesc = GameHelper.CleanBbCode(rawDesc).Replace("\n", " ").Replace("\r", " ").Trim();
+            string formattedDesc = GameHelper.FormatBbCodeForGodot(rawDesc);
+            string fullTooltip = GameHelper.GetEnchantmentFullTooltip(model, card);
+            if (string.IsNullOrWhiteSpace(fullTooltip)) fullTooltip = $"[b]{title}[/b]\n{eId}";
+            var iconTex = GameHelper.GetEnchantmentIcon(model);
+
+            if (card.Enchantment != null && card.Enchantment.GetType().Name.Equals(eId, StringComparison.OrdinalIgnoreCase))
+            {
+                initialId = eId;
+            }
+
+            var itemStyle = new StyleBoxFlat
+            {
+                BorderWidthLeft = 1,
+                BorderWidthRight = 1,
+                BorderWidthTop = 1,
+                BorderWidthBottom = 1,
+                CornerRadiusTopLeft = 4,
+                CornerRadiusTopRight = 4,
+                CornerRadiusBottomLeft = 4,
+                CornerRadiusBottomRight = 4,
+                ContentMarginLeft = 8,
+                ContentMarginRight = 8,
+                ContentMarginTop = 6,
+                ContentMarginBottom = 6
+            };
+            ApplySelectionStyle(itemStyle, false);
+
+            var cardPanel = new FormattedTooltipPanel
+            {
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                TooltipText = fullTooltip,
+                MouseDefaultCursorShape = Control.CursorShape.PointingHand
+            };
+            cardPanel.AddThemeStyleboxOverride("panel", itemStyle);
+
+            var hbox = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            hbox.AddThemeConstantOverride("separation", 8);
+
+            if (iconTex != null)
+            {
+                hbox.AddChild(new TextureRect
+                {
+                    Texture = iconTex,
+                    CustomMinimumSize = new Vector2(28, 28),
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                    SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+                    MouseFilter = Control.MouseFilterEnum.Ignore
+                });
+            }
+            else
+            {
+                hbox.AddChild(new Label
+                {
+                    Text = "✦",
+                    Modulate = new Color(0.85f, 0.55f, 1f),
+                    CustomMinimumSize = new Vector2(28, 28),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    MouseFilter = Control.MouseFilterEnum.Ignore
+                });
+            }
+
+            var textVBox = new VBoxContainer
+            {
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            textVBox.AddThemeConstantOverride("separation", 1);
+            textVBox.AddChild(new Label
+            {
+                Text = title,
+                Modulate = new Color(0.92f, 0.86f, 1f),
+                ClipText = true,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            });
+            textVBox.AddChild(new Label
+            {
+                Text = !string.IsNullOrWhiteSpace(cleanDesc) ? cleanDesc : eId,
+                Modulate = new Color(0.62f, 0.68f, 0.78f, 0.88f),
+                ClipText = true,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            });
+            hbox.AddChild(textVBox);
+            cardPanel.AddChild(hbox);
+
+            string capturedId = eId;
+            cardPanel.GuiInput += @event =>
+            {
+                if (@event is InputEventMouseButton mouse && mouse.Pressed && mouse.ButtonIndex == MouseButton.Left)
+                {
+                    SelectEnchantment(capturedId);
+                    if (mouse.DoubleClick)
+                    {
+                        ApplySelectedEnchantment();
+                    }
+                }
+            };
+
+            grid.AddChild(cardPanel);
+            cards.Add((eId, $"{title} {eId} {cleanDesc}".ToLowerInvariant(), title, formattedDesc, iconTex, cardPanel, itemStyle));
+        }
+
+        if (!string.IsNullOrEmpty(initialId))
+        {
+            SelectEnchantment(initialId);
+        }
+        else
+        {
+            previewTitle.Text = "No enchantments";
+            previewDesc.Text = "[color=#99AAB5]No enchantments found.[/color]";
+            previewIcon.Visible = false;
+        }
+
+        searchInput.TextChanged += query =>
+        {
+            string q = query.Trim().ToLowerInvariant();
+            foreach (var item in cards)
+            {
+                item.Panel.Visible = string.IsNullOrEmpty(q) || item.SearchText.Contains(q);
             }
         };
 
-        enchDropdown.ItemSelected += _ => updateDesc();
-        updateDesc();
-
-        dialog.Confirmed += () =>
+        Button? clearBtn = null;
+        if (card.Enchantment != null)
         {
-            int idx = enchDropdown.Selected;
-            if (idx >= 0 && idx < enchDropdown.ItemCount)
+            clearBtn = new Button
             {
-                string eId = enchDropdown.GetItemMetadata(idx).AsString();
-                decimal amt = (decimal)amountSpin.Value;
-                CardDirector.EnchantCard(card, eId, amt);
+                Text = " Remove ",
+                CustomMinimumSize = new Vector2(145, 30),
+                TooltipText = "Remove enchantment"
+            };
+            clearBtn.Pressed += () =>
+            {
+                CardDirector.ClearEnchantment(card);
                 RefreshRealTimeCardTabs();
-            }
-        };
+                CloseActiveModal();
+            };
+        }
 
-        AddChild(dialog);
-        dialog.PopupCentered();
+        OpenThemedModal(
+            $"Enchant: {cardTitle}",
+            new Color(0.85f, 0.55f, 1f),
+            new Vector2(680, 560),
+            body,
+            "Apply",
+            ApplySelectedEnchantment,
+            confirmIsDestructive: false,
+            footerLeftExtra: clearBtn,
+            headerIcon: GameHelper.GetEnchantmentIcon(card.Enchantment));
     }
 
     private void ShowAttributePicker(MegaCrit.Sts2.Core.Models.CardModel card)
     {
         string cardTitle = !string.IsNullOrWhiteSpace(card.Title) ? card.Title : card.GetType().Name;
-        var dialog = new ConfirmationDialog
+
+        var body = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", 10);
+
+        body.AddChild(new Label
         {
-            Title = $"Attributes: {cardTitle}",
-            Size = new Vector2I(420, 360)
-        };
-
-        var vbox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        dialog.AddChild(vbox);
-
-        vbox.AddChild(new Label 
-        { 
-            Text = "Toggle Card Attributes & Keywords:", 
-            Modulate = new Color(0.4f, 0.9f, 1f) 
+            Text = "Card Keywords:",
+            Modulate = new Color(0.75f, 0.85f, 0.95f, 0.9f)
         });
 
-        var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        grid.AddThemeConstantOverride("h_separation", 10);
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        var grid = new GridContainer
+        {
+            Columns = 2,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        grid.AddThemeConstantOverride("h_separation", 8);
         grid.AddThemeConstantOverride("v_separation", 8);
-        vbox.AddChild(grid);
+        scroll.AddChild(grid);
+        body.AddChild(scroll);
 
         var allKeywords = GameHelper.GetAllCardKeywords();
         var activeKeywords = GameHelper.GetCardKeywords(card);
-
         var checkBoxes = new System.Collections.Generic.Dictionary<MegaCrit.Sts2.Core.Entities.Cards.CardKeyword, CheckBox>();
 
         foreach (var kw in allKeywords)
         {
             bool isActive = activeKeywords.Contains(kw);
-            var color = GameHelper.GetKeywordBadgeColor(kw);
-            var cb = new CheckBox
+            Color kwColor = GameHelper.GetKeywordBadgeColor(kw);
+            string fullTooltip = GameHelper.GetKeywordFullTooltip(kw);
+            string kwTitle = GameHelper.GetKeywordTitle(kw);
+            string kwDesc = GameHelper.CleanBbCode(GameHelper.GetKeywordDescription(kw)).Replace("\n", " ").Replace("\r", " ").Trim();
+
+            var cardStyle = new StyleBoxFlat
             {
-                Text = $" {kw}",
-                ButtonPressed = isActive,
-                Modulate = color,
-                TooltipText = $"Toggle {kw} attribute on {cardTitle}"
+                BorderWidthLeft = 1,
+                BorderWidthRight = 1,
+                BorderWidthTop = 1,
+                BorderWidthBottom = 1,
+                CornerRadiusTopLeft = 4,
+                CornerRadiusTopRight = 4,
+                CornerRadiusBottomLeft = 4,
+                CornerRadiusBottomRight = 4,
+                ContentMarginLeft = 8,
+                ContentMarginRight = 8,
+                ContentMarginTop = 7,
+                ContentMarginBottom = 7
             };
+
+            void UpdateCardStyle(bool active)
+            {
+                cardStyle.BgColor = active
+                    ? new Color(kwColor.R * 0.16f, kwColor.G * 0.16f, kwColor.B * 0.16f, 0.95f)
+                    : new Color(0.10f, 0.11f, 0.16f, 0.92f);
+                cardStyle.BorderColor = active
+                    ? new Color(kwColor.R, kwColor.G, kwColor.B, 0.95f)
+                    : new Color(0.24f, 0.28f, 0.38f, 0.85f);
+            }
+            UpdateCardStyle(isActive);
+
+            var cardPanel = new FormattedTooltipPanel
+            {
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                TooltipText = fullTooltip,
+                MouseDefaultCursorShape = Control.CursorShape.PointingHand
+            };
+            cardPanel.AddThemeStyleboxOverride("panel", cardStyle);
+
+            var hbox = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            hbox.AddThemeConstantOverride("separation", 8);
+
+            var cb = new FormattedTooltipCheckBox
+            {
+                Text = "",
+                ButtonPressed = isActive,
+                TooltipText = fullTooltip,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+            };
+            cb.Toggled += active => UpdateCardStyle(active);
+            hbox.AddChild(cb);
+
+            hbox.AddChild(new TextureRect
+            {
+                Texture = GameHelper.GetKeywordIcon(kw),
+                CustomMinimumSize = new Vector2(20, 20),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            });
+
+            var textVBox = new VBoxContainer
+            {
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            textVBox.AddThemeConstantOverride("separation", 1);
+            textVBox.AddChild(new Label
+            {
+                Text = kwTitle,
+                Modulate = kwColor,
+                ClipText = true,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            });
+            textVBox.AddChild(new Label
+            {
+                Text = kwDesc,
+                Modulate = new Color(0.65f, 0.70f, 0.80f, 0.85f),
+                ClipText = true,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            });
+            hbox.AddChild(textVBox);
+
+            cardPanel.AddChild(hbox);
+            cardPanel.GuiInput += @event =>
+            {
+                if (@event is InputEventMouseButton mouse && mouse.Pressed && mouse.ButtonIndex == MouseButton.Left)
+                {
+                    cb.ButtonPressed = !cb.ButtonPressed;
+                }
+            };
+
             checkBoxes[kw] = cb;
-            grid.AddChild(cb);
+            grid.AddChild(cardPanel);
         }
 
-        var infoLabel = new Label
+        body.AddChild(new Label
         {
-            Text = "Active Attributes affect gameplay immediately across deck and combat piles (e.g. Ethereal exhausts at turn end, Innate draws on Turn 1, Eternal prevents exhaust/removal).",
-            Modulate = new Color(0.8f, 0.8f, 0.8f, 0.75f),
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            CustomMinimumSize = new Vector2(380, 60)
-        };
-        vbox.AddChild(infoLabel);
+            Text = "Changes apply immediately across deck and combat piles.",
+            Modulate = new Color(0.68f, 0.74f, 0.84f, 0.85f),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        });
 
-        dialog.Confirmed += () =>
+        var clearAllBtn = new Button
         {
-            foreach (var kvp in checkBoxes)
+            Text = " Clear All ",
+            CustomMinimumSize = new Vector2(92, 30),
+            TooltipText = "Uncheck all keywords"
+        };
+        clearAllBtn.Pressed += () =>
+        {
+            foreach (var cb in checkBoxes.Values)
             {
-                var kw = kvp.Key;
-                bool shouldBeActive = kvp.Value.ButtonPressed;
-                bool isCurrentlyActive = GameHelper.HasCardKeyword(card, kw);
-
-                if (shouldBeActive && !isCurrentlyActive)
-                {
-                    CardDirector.AddKeyword(card, kw);
-                }
-                else if (!shouldBeActive && isCurrentlyActive)
-                {
-                    CardDirector.RemoveKeyword(card, kw);
-                }
+                cb.ButtonPressed = false;
             }
-            RefreshRealTimeCardTabs();
         };
 
-        AddChild(dialog);
-        dialog.PopupCentered();
+        OpenThemedModal(
+            $"Attributes: {cardTitle}",
+            new Color(0.4f, 0.9f, 1f),
+            new Vector2(580, 440),
+            body,
+            "Apply",
+            () =>
+            {
+                foreach (var kvp in checkBoxes)
+                {
+                    var kw = kvp.Key;
+                    bool shouldBeActive = kvp.Value.ButtonPressed;
+                    bool isCurrentlyActive = GameHelper.HasCardKeyword(card, kw);
+
+                    if (shouldBeActive && !isCurrentlyActive)
+                    {
+                        CardDirector.AddKeyword(card, kw);
+                    }
+                    else if (!shouldBeActive && isCurrentlyActive)
+                    {
+                        CardDirector.RemoveKeyword(card, kw);
+                    }
+                }
+                RefreshRealTimeCardTabs();
+                CloseActiveModal();
+            },
+            confirmIsDestructive: false,
+            footerLeftExtra: clearAllBtn);
     }
 
-    private void ShowDeckConfirmation(string title, string dialogText, Action onConfirmed)
+    private void ShowDeckConfirmation(string title, string dialogText, Action onConfirmed, string confirmText = "Confirm", bool isDestructive = false)
     {
-        var confirm = new ConfirmationDialog { Title = title, DialogText = dialogText };
-        void Cleanup()
-        {
-            if (GodotObject.IsInstanceValid(confirm) && !confirm.IsQueuedForDeletion())
+        ShowConfirmModal(
+            title,
+            dialogText,
+            () =>
             {
-                confirm.QueueFree();
-            }
-        }
-        confirm.Confirmed += () =>
-        {
-            onConfirmed();
-            RefreshRealTimeCardTabs();
-            Cleanup();
-        };
-        confirm.Canceled += Cleanup;
-        confirm.CloseRequested += Cleanup;
-        AddChild(confirm);
-        confirm.PopupCentered();
+                onConfirmed();
+                RefreshRealTimeCardTabs();
+            },
+            confirmText: confirmText,
+            isDestructive: isDestructive);
     }
 
     private void AddExtraCardRowActions(GridContainer actionGrid, MegaCrit.Sts2.Core.Models.CardModel targetCard, bool duplicateToHand)
     {
-        var cost0Btn = new Button { Text = "Cost 0", TooltipText = "Set card energy cost to 0 for this combat" };
+        var cost0Btn = new Button { Text = "Cost 0", TooltipText = "Set cost to 0 for this combat" };
         cost0Btn.Pressed += () => { CardDirector.SetCardCombatCost(targetCard, 0); RefreshRealTimeCardTabs(); };
 
         var dupBtn = new Button
         {
             Text = "Dup",
-            TooltipText = duplicateToHand ? "Duplicate card into Combat Hand" : "Duplicate card into Master Deck"
+            TooltipText = duplicateToHand ? "Duplicate to hand" : "Duplicate to deck"
         };
         dupBtn.Pressed += () => { CardDirector.DuplicateCard(targetCard, duplicateToHand); RefreshRealTimeCardTabs(); };
 
-        var transformBtn = new Button { Text = "Transform", TooltipText = "Transform into a random card" };
+        var transformBtn = new Button { Text = "Transform", TooltipText = "Transform randomly" };
         transformBtn.Pressed += () => { CardDirector.TransformCardRandom(targetCard); RefreshRealTimeCardTabs(); };
 
         actionGrid.AddChild(cost0Btn);

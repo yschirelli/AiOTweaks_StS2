@@ -478,7 +478,7 @@ public partial class DebugConsole : CanvasLayer
                            "  [Player, Resources & Orbs]\n" +
                            "    gold <amt>, setgold <amt>, forcegold <amt|clear>, heal <amt>, damage <amt> (dmg)\n" +
                            "    setmaxhp <amt>, energy <amt>, maxenergy <amt>, stars <amt>, draw <count>\n" +
-                           "    bonusdraw <0-10>, setdraw <count|clear>, orbslot <amt>, orb <orbId>, evoke, summon <amt>\n" +
+                           "    bonusdraw <0-10>, setdraw <count|clear>, orbslot <amt>, orb <orbId> [count], evoke [count|all] [keep|count], summon <amt>\n" +
                            "  [Cards & Deck]\n" +
                            "    card <id> [true/false], handcard <id>, rmcard <id>, upcard <id>, upgradeall, removecurses\n" +
                            "    exhaust <id>, enchant <cardId> <enchId> [amt], disenchant <id>, attr <cardId> <kw> [add|remove|toggle]\n" +
@@ -1189,23 +1189,76 @@ public partial class DebugConsole : CanvasLayer
             case "orb":
                 if (parts.Length > 1)
                 {
-                    string orbQuery = string.Join(" ", parts.Skip(1));
-                    if (CombatDirector.ChannelOrb(orbQuery))
-                        LogToConsole($"[color=green]Channeled orb '{orbQuery}'.[/color]");
+                    int orbCount = 1;
+                    string orbQuery;
+                    if (parts.Length > 2 && int.TryParse(parts[^1], out int parsedCount))
+                    {
+                        orbCount = Math.Clamp(parsedCount, 1, 20);
+                        orbQuery = string.Join(" ", parts.Skip(1).Take(parts.Length - 2));
+                    }
+                    else
+                    {
+                        orbQuery = string.Join(" ", parts.Skip(1));
+                    }
+
+                    if (CombatDirector.ChannelOrb(orbQuery, orbCount))
+                        LogToConsole($"[color=green]Channeled orb '{orbQuery}' x{orbCount}.[/color]");
                     else
                         LogError($"Failed to channel orb '{orbQuery}' (not found or player not in combat).", ErrorType.NotFound);
                 }
                 else
                 {
-                    LogError("Usage: orb <orbId>", ErrorType.Syntax);
+                    LogError("Usage: orb <orbId> [count]", ErrorType.Syntax);
                 }
                 break;
 
             case "evoke":
-                if (CombatDirector.EvokeNextOrb())
-                    LogToConsole("[color=green]Evoked next orb.[/color]");
+                if (parts.Length > 1 && parts[1].Equals("all", StringComparison.OrdinalIgnoreCase))
+                {
+                    int perOrb = 1;
+                    if (parts.Length > 2 && (!int.TryParse(parts[2], out perOrb) || perOrb <= 0))
+                    {
+                        LogError("Usage: evoke all [count]", ErrorType.Syntax);
+                        break;
+                    }
+                    if (CombatDirector.EvokeAllOrbs(perOrb))
+                        LogToConsole($"[color=green]Evoked all orbs x{Math.Clamp(perOrb, 1, 99)}.[/color]");
+                    else
+                        LogError("Failed to evoke orbs (no channeled orbs or not in combat).", ErrorType.NotFound);
+                }
                 else
-                    LogError("Failed to evoke orb (no channeled orbs or not in combat).", ErrorType.NotFound);
+                {
+                    int evokeCount = 1;
+                    bool keepOrb = false;
+                    bool validArgs = true;
+                    for (int i = 1; i < parts.Length; i++)
+                    {
+                        if (parts[i].Equals("keep", StringComparison.OrdinalIgnoreCase))
+                        {
+                            keepOrb = true;
+                        }
+                        else if (int.TryParse(parts[i], out int parsedEvoke) && parsedEvoke > 0)
+                        {
+                            evokeCount = parsedEvoke;
+                        }
+                        else
+                        {
+                            validArgs = false;
+                            break;
+                        }
+                    }
+
+                    if (!validArgs)
+                    {
+                        LogError("Usage: evoke [count|all] [keep|count]", ErrorType.Syntax);
+                        break;
+                    }
+
+                    if (CombatDirector.EvokeNextOrb(evokeCount, keepOrb))
+                        LogToConsole($"[color=green]Evoked next orb x{Math.Clamp(evokeCount, 1, 99)}{(keepOrb ? " (kept)" : "")}.[/color]");
+                    else
+                        LogError("Failed to evoke orb (no channeled orbs or not in combat).", ErrorType.NotFound);
+                }
                 break;
 
             case "summon":

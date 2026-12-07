@@ -36,30 +36,29 @@ public partial class ModSettingsDialog : CanvasLayer
     {
         var root = new VBoxContainer
         {
-            Name = "Available Relics",
+            Name = "Catalog",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
         root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
-        titleBox.AddChild(new Label { Text = "Available Relics Compendium:", Modulate = new Color(0.85f, 0.55f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+        titleBox.AddChild(new Label { Text = "Relics:", Modulate = new Color(0.85f, 0.55f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
         
-        var addAllBtn = new Button { Text = " Add All to Inventory " };
-        addAllBtn.Pressed += () => 
-        {
-            var confirm = new ConfirmationDialog { Title = "Confirm Add All", DialogText = "Are you sure you want to add one of every available relic to your inventory?" };
-            confirm.Confirmed += () => { RelicDirector.AddRelic("all"); RefreshRealTimeRelicTabs(); };
-            AddChild(confirm);
-            confirm.PopupCentered();
-        };
+        var addAllBtn = new Button { Text = " Add All " };
+        addAllBtn.Pressed += () => ShowConfirmModal(
+            "Add All Relics",
+            "Add one of every relic?",
+            () => { RelicDirector.AddRelic("all"); RefreshRealTimeRelicTabs(); },
+            confirmText: "Add All",
+            isDestructive: false);
         titleBox.AddChild(addAllBtn);
         root.AddChild(titleBox);
 
         var searchRow = new HBoxContainer();
         var searchInput = new LineEdit
         {
-            PlaceholderText = "Search relics by name, ID, or description (e.g. 'Vajra', 'Anchor', 'Akabeko')...",
+            PlaceholderText = "Search relics...",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             ClearButtonEnabled = true
         };
@@ -162,9 +161,9 @@ public partial class ModSettingsDialog : CanvasLayer
             var btnVBox = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
             btnVBox.AddThemeConstantOverride("separation", 2);
 
-            var addBtn = new Button { Text = "+", TooltipText = "Add to player inventory", CustomMinimumSize = new Vector2(28, 22) };
+            var addBtn = new Button { Text = "+", TooltipText = "Add", CustomMinimumSize = new Vector2(28, 22) };
             addBtn.Pressed += () => { RelicDirector.AddRelic(r); RefreshRealTimeRelicTabs(); };
-            var rmBtn = new Button { Text = "-", TooltipText = "Remove from player inventory", CustomMinimumSize = new Vector2(28, 22) };
+            var rmBtn = new Button { Text = "-", TooltipText = "Remove", CustomMinimumSize = new Vector2(28, 22) };
             rmBtn.Pressed += () => { RelicDirector.RemoveRelic(r); RefreshRealTimeRelicTabs(); };
 
             btnVBox.AddChild(addBtn);
@@ -195,7 +194,7 @@ public partial class ModSettingsDialog : CanvasLayer
     {
         var root = new VBoxContainer
         {
-            Name = "Active Relics",
+            Name = "Equipped",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
@@ -204,14 +203,13 @@ public partial class ModSettingsDialog : CanvasLayer
         var titleBox = new HBoxContainer();
         titleBox.AddChild(new Label { Text = "Equipped Relics:", Modulate = new Color(0.85f, 0.55f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
         
-        var rmAllBtn = new Button { Text = " Remove All Relics " };
-        rmAllBtn.Pressed += () => 
-        {
-            var confirm = new ConfirmationDialog { Title = "Confirm Remove All Relics", DialogText = "Are you sure you want to remove all relics from your player?" };
-            confirm.Confirmed += () => { RelicDirector.RemoveRelic("all"); RefreshRealTimeRelicTabs(); };
-            AddChild(confirm);
-            confirm.PopupCentered();
-        };
+        var rmAllBtn = new Button { Text = " Remove All " };
+        rmAllBtn.Pressed += () => ShowConfirmModal(
+            "Remove All Relics",
+            "Remove all equipped relics?",
+            () => { RelicDirector.RemoveRelic("all"); RefreshRealTimeRelicTabs(); },
+            confirmText: "Remove All",
+            isDestructive: true);
         titleBox.AddChild(rmAllBtn);
 
         var refreshBtn = new Button { Text = " Refresh " };
@@ -251,7 +249,7 @@ public partial class ModSettingsDialog : CanvasLayer
             {
                 var notice = new Label
                 {
-                    Text = "No active run detected.\nStart or resume a run to view equipped relics.",
+                    Text = "Start a run to view equipped relics.",
                     Modulate = new Color(0.8f, 0.8f, 0.8f, 0.7f),
                     HorizontalAlignment = HorizontalAlignment.Center,
                     CustomMinimumSize = new Vector2(400, 60),
@@ -263,7 +261,7 @@ public partial class ModSettingsDialog : CanvasLayer
             {
                 var emptyLabel = new Label
                 {
-                    Text = "You currently have no relics equipped.",
+                    Text = "No relics equipped.",
                     Modulate = new Color(0.7f, 0.7f, 0.7f, 0.7f),
                     HorizontalAlignment = HorizontalAlignment.Center,
                     CustomMinimumSize = new Vector2(400, 60),
@@ -348,7 +346,7 @@ public partial class ModSettingsDialog : CanvasLayer
                     textVBox.AddChild(subLabel);
                     row.AddChild(textVBox);
 
-                    var rmBtn = new Button { Text = " Remove ", TooltipText = $"Remove {relicName} from equipped inventory" };
+                    var rmBtn = new Button { Text = " Remove ", TooltipText = $"Remove {relicName}" };
                     string relTypeName = relic.GetType().Name;
                     rmBtn.Pressed += () => 
                     {

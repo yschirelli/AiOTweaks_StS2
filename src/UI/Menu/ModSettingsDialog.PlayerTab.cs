@@ -19,7 +19,7 @@ public partial class ModSettingsDialog : CanvasLayer
     {
         var scroll = new ScrollContainer 
         { 
-            Name = "Player Sandbox", 
+            Name = "Player", 
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, 
             SizeFlagsVertical = Control.SizeFlags.ExpandFill 
         };
@@ -43,11 +43,11 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var goldRow = new HBoxContainer();
         goldRow.AddThemeConstantOverride("separation", 8);
-        goldRow.AddChild(new Label { Text = "Gold Amount: ", CustomMinimumSize = new Vector2(140, 0) });
+        goldRow.AddChild(new Label { Text = "Gold: ", CustomMinimumSize = new Vector2(140, 0) });
         _goldAmountSpin = new SpinBox { MinValue = 0, MaxValue = 99999, Step = 50, Value = Math.Max(0, defaultGold), CustomMinimumSize = new Vector2(120, 0) }.MakeNumericOnly();
-        var addGoldBtn = new Button { Text = " Add Gold ", CustomMinimumSize = new Vector2(110, 32) };
+        var addGoldBtn = new Button { Text = " Add ", CustomMinimumSize = new Vector2(110, 32) };
         addGoldBtn.Pressed += () => InventoryDirector.AddGold((int)_goldAmountSpin.Value);
-        var setGoldBtn = new Button { Text = " Set Exact Gold ", CustomMinimumSize = new Vector2(130, 32) };
+        var setGoldBtn = new Button { Text = " Set ", CustomMinimumSize = new Vector2(130, 32) };
         setGoldBtn.Pressed += () => InventoryDirector.SetGold((int)_goldAmountSpin.Value);
         goldRow.AddChild(_goldAmountSpin);
         goldRow.AddChild(addGoldBtn);
@@ -56,9 +56,9 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var healRow = new HBoxContainer();
         healRow.AddThemeConstantOverride("separation", 8);
-        healRow.AddChild(new Label { Text = "Heal Amount: ", CustomMinimumSize = new Vector2(140, 0) });
+        healRow.AddChild(new Label { Text = "Heal: ", CustomMinimumSize = new Vector2(140, 0) });
         _currentHpAmountSpin = new SpinBox { MinValue = 1, MaxValue = 999, Step = 10, Value = defaultCurrentHp, CustomMinimumSize = new Vector2(120, 0) }.MakeNumericOnly();
-        var healBtn = new Button { Text = " Heal Player ", CustomMinimumSize = new Vector2(110, 32) };
+        var healBtn = new Button { Text = " Heal ", CustomMinimumSize = new Vector2(110, 32) };
         healBtn.Pressed += () => InventoryDirector.Heal((int)_currentHpAmountSpin.Value);
         healRow.AddChild(_currentHpAmountSpin);
         healRow.AddChild(healBtn);
@@ -66,9 +66,9 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var damageRow = new HBoxContainer();
         damageRow.AddThemeConstantOverride("separation", 8);
-        damageRow.AddChild(new Label { Text = "Damage Amount: ", CustomMinimumSize = new Vector2(140, 0) });
+        damageRow.AddChild(new Label { Text = "Damage: ", CustomMinimumSize = new Vector2(140, 0) });
         _damageAmountSpin = new SpinBox { MinValue = 1, MaxValue = 999, Step = 5, Value = 5, CustomMinimumSize = new Vector2(120, 0) }.MakeNumericOnly();
-        var damageBtn = new Button { Text = " Damage Player ", CustomMinimumSize = new Vector2(110, 32) };
+        var damageBtn = new Button { Text = " Damage ", CustomMinimumSize = new Vector2(110, 32) };
         damageBtn.Pressed += () => InventoryDirector.DamagePlayer((int)_damageAmountSpin.Value);
         damageRow.AddChild(_damageAmountSpin);
         damageRow.AddChild(damageBtn);
@@ -76,9 +76,9 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var maxHpRow = new HBoxContainer();
         maxHpRow.AddThemeConstantOverride("separation", 8);
-        maxHpRow.AddChild(new Label { Text = "Max HP Amount: ", CustomMinimumSize = new Vector2(140, 0) });
+        maxHpRow.AddChild(new Label { Text = "Max HP: ", CustomMinimumSize = new Vector2(140, 0) });
         _maxHpAmountSpin = new SpinBox { MinValue = 1, MaxValue = 999, Step = 10, Value = defaultMaxHp, CustomMinimumSize = new Vector2(120, 0) }.MakeNumericOnly();
-        var maxHpBtn = new Button { Text = " Set Max HP ", CustomMinimumSize = new Vector2(110, 32) };
+        var maxHpBtn = new Button { Text = " Set ", CustomMinimumSize = new Vector2(110, 32) };
         maxHpBtn.Pressed += () => InventoryDirector.SetMaxHp((int)_maxHpAmountSpin.Value);
         maxHpRow.AddChild(_maxHpAmountSpin);
         maxHpRow.AddChild(maxHpBtn);
@@ -87,20 +87,20 @@ public partial class ModSettingsDialog : CanvasLayer
         var potionSlotRow = new HBoxContainer();
         potionSlotRow.AddThemeConstantOverride("separation", 8);
         potionSlotRow.AddChild(new Label { Text = "Potion Slots: ", CustomMinimumSize = new Vector2(140, 0) });
-        _playerPotionSlotSpin = new SpinBox { MinValue = 1, MaxValue = 10, Step = 1, Value = PotionDirector.GetMaxPotionSlots(), CustomMinimumSize = new Vector2(120, 0), TooltipText = "Real-time maximum potion slots." }.MakeNumericOnly();
+        _playerPotionSlotSpin = new SpinBox { MinValue = 1, MaxValue = 10, Step = 1, Value = PotionDirector.GetMaxPotionSlots(), CustomMinimumSize = new Vector2(120, 0), TooltipText = "Max potion slots (1–10)." }.MakeNumericOnly();
         _playerPotionSlotSpin.ValueChanged += val =>
         {
             if (_isLoadingSettings) return;
             PotionDirector.SetMaxPotionSlots((int)val);
             RefreshRealTimePotionTabs();
         };
-        var clearPotionsBtn = new Button { Text = " Discard All Potions ", CustomMinimumSize = new Vector2(160, 32) };
+        var clearPotionsBtn = new Button { Text = " Discard All ", CustomMinimumSize = new Vector2(160, 32) };
         clearPotionsBtn.Pressed += () => { PotionDirector.ClearAllPotions(); RefreshRealTimePotionTabs(); };
         potionSlotRow.AddChild(_playerPotionSlotSpin);
         potionSlotRow.AddChild(clearPotionsBtn);
         vitalsBox.AddChild(potionSlotRow);
 
-        rootVbox.AddChild(CreateSectionCard("Gold & Health Manipulation", vitalsBox, new Color(0.4f, 0.95f, 0.65f)));
+        rootVbox.AddChild(CreateSectionCard("Gold & Vitals", vitalsBox, new Color(0.4f, 0.95f, 0.65f)));
 
         var eventCardBox = new VBoxContainer();
         eventCardBox.AddThemeConstantOverride("separation", 10);
@@ -109,9 +109,9 @@ public partial class ModSettingsDialog : CanvasLayer
         shopRow.AddThemeConstantOverride("separation", 10);
         var openShopBtn = new Button
         {
-            Text = " Open Shop Anywhere (Randomized) ",
+            Text = " Open Shop ",
             CustomMinimumSize = new Vector2(260, 36),
-            TooltipText = "Directly transitions and opens a freshly randomized merchant shop room anywhere during a run (cards, relics, potions, card removal)."
+            TooltipText = "Open a randomized shop room."
         };
         openShopBtn.Pressed += () =>
         {
@@ -124,9 +124,9 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var openRestBtn = new Button
         {
-            Text = " Open Rest Site ",
+            Text = " Rest Site ",
             CustomMinimumSize = new Vector2(150, 36),
-            TooltipText = "Directly transitions into a Rest Site room during an active run."
+            TooltipText = "Open a Rest Site room."
         };
         openRestBtn.Pressed += () =>
         {
@@ -139,9 +139,9 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var openTreasureBtn = new Button
         {
-            Text = " Open Treasure Room ",
+            Text = " Treasure ",
             CustomMinimumSize = new Vector2(170, 36),
-            TooltipText = "Directly transitions into a Treasure Room during an active run."
+            TooltipText = "Open a Treasure room."
         };
         openTreasureBtn.Pressed += () =>
         {
@@ -155,11 +155,11 @@ public partial class ModSettingsDialog : CanvasLayer
         
         var indicatorRow = new HBoxContainer();
         indicatorRow.AddThemeConstantOverride("separation", 8);
-        indicatorRow.AddChild(new Label { Text = "Current Override: " });
+        indicatorRow.AddChild(new Label { Text = "Next Event: " });
         _eventOverrideLabel = new Label { Text = "None", Modulate = new Color(1f, 0.5f, 0.5f) };
         indicatorRow.AddChild(_eventOverrideLabel);
         
-        var clearEventBtn = new Button { Text = " Clear Override " };
+        var clearEventBtn = new Button { Text = " Clear " };
         clearEventBtn.Pressed += EventDirector.ClearForcedEvent;
         indicatorRow.AddChild(clearEventBtn);
         eventCardBox.AddChild(indicatorRow);
@@ -169,7 +169,7 @@ public partial class ModSettingsDialog : CanvasLayer
         var searchRow = new HBoxContainer();
         var searchInput = new LineEdit
         {
-            PlaceholderText = "Search events by name, ID, or type...",
+            PlaceholderText = "Search events...",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             ClearButtonEnabled = true
         };
@@ -236,7 +236,7 @@ public partial class ModSettingsDialog : CanvasLayer
             var badgeRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Pass };
             var badge = new Label
             {
-                Text = info.IsAncient ? "[Ancient Event]" : "[Standard Event]",
+                Text = info.IsAncient ? "[Ancient]" : "[Event]",
                 Modulate = info.IsAncient ? new Color(1f, 0.8f, 0.35f) : new Color(0.4f, 0.85f, 1f),
                 MouseFilter = Control.MouseFilterEnum.Pass
             };
@@ -255,7 +255,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
             var idLbl = new Label
             {
-                Text = $"Type: {info.TypeName}",
+                Text = $"ID: {info.Id}",
                 Modulate = new Color(0.6f, 0.65f, 0.75f, 0.7f),
                 MouseFilter = Control.MouseFilterEnum.Pass
             };
@@ -268,7 +268,7 @@ public partial class ModSettingsDialog : CanvasLayer
             var forceBtn = new Button 
             { 
                 Text = " Force ", 
-                TooltipText = $"Force immediate travel/trigger for {info.DisplayName}",
+                TooltipText = $"Start {info.DisplayName} now",
                 CustomMinimumSize = new Vector2(64, 28)
             };
             forceBtn.Pressed += () => EventDirector.ForceImmediateEvent(info.Id);
@@ -277,7 +277,7 @@ public partial class ModSettingsDialog : CanvasLayer
             var queueBtn = new Button
             {
                 Text = " Queue ",
-                TooltipText = $"Queue {info.DisplayName} as the next encountered event",
+                TooltipText = $"Queue {info.DisplayName} as next event",
                 CustomMinimumSize = new Vector2(64, 28)
             };
             queueBtn.Pressed += () => EventDirector.ForceNextEvent(info.Id);
@@ -313,9 +313,9 @@ public partial class ModSettingsDialog : CanvasLayer
             _eventOverrideLabel.Text = "None";
         }
 
-        rootVbox.AddChild(CreateSectionCard("Special Rooms & Event Director", eventCardBox, new Color(1f, 0.88f, 0.4f)));
+        rootVbox.AddChild(CreateSectionCard("Rooms & Events", eventCardBox, new Color(1f, 0.88f, 0.4f)));
 
-        rootVbox.AddChild(CreateSectionCard("Encounter & Boss Spawner", BuildEncounterSpawnerSection(), new Color(1f, 0.5f, 0.4f)));
+        rootVbox.AddChild(CreateSectionCard("Encounters & Bosses", BuildEncounterSpawnerSection(), new Color(1f, 0.5f, 0.4f)));
 
         return scroll;
     }
@@ -330,7 +330,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var searchInput = new LineEdit
         {
-            PlaceholderText = "Search encounters & bosses by name or ID...",
+            PlaceholderText = "Search encounters...",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             ClearButtonEnabled = true
         };
@@ -445,8 +445,8 @@ public partial class ModSettingsDialog : CanvasLayer
             string capturedId = info.Id;
             var fightBtn = new Button
             {
-                Text = " Fight Now ",
-                TooltipText = $"Immediately enter combat encounter '{info.DisplayName}'",
+                Text = " Fight ",
+                TooltipText = $"Start {info.DisplayName}",
                 CustomMinimumSize = new Vector2(96, 28)
             };
             fightBtn.Pressed += () =>
@@ -462,8 +462,8 @@ public partial class ModSettingsDialog : CanvasLayer
             {
                 var setBossBtn = new Button
                 {
-                    Text = " Set Act Boss ",
-                    TooltipText = $"Replace the current act's boss with '{info.DisplayName}'",
+                    Text = " Set Boss ",
+                    TooltipText = $"Set act boss to {info.DisplayName}",
                     CustomMinimumSize = new Vector2(96, 28)
                 };
                 setBossBtn.Pressed += () => InventoryDirector.SetActBoss(capturedId);

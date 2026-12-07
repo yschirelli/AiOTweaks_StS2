@@ -36,18 +36,18 @@ public partial class ModSettingsDialog : CanvasLayer
     {
         var root = new VBoxContainer
         {
-            Name = "Available Potions",
+            Name = "Catalog",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
         root.AddThemeConstantOverride("separation", 8);
 
-        root.AddChild(new Label { Text = "Available Potions Catalog:", Modulate = new Color(0.4f, 0.8f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+        root.AddChild(new Label { Text = "Potions:", Modulate = new Color(0.4f, 0.8f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
 
         var filterRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         var searchInput = new LineEdit
         {
-            PlaceholderText = "Search potions by name, ID, or description (e.g. 'Fire', 'Block', 'Strength')...",
+            PlaceholderText = "Search potions...",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             ClearButtonEnabled = true
         };
@@ -135,7 +135,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
             var metaLbl = new Label
             {
-                Text = $"{potion.Rarity} • {potion.Usage}",
+                Text = $"{potion.Rarity} • {GameHelper.FormatPascalOrSnakeToWords(potion.Usage.ToString())}",
                 Modulate = new Color(0.6f, 0.65f, 0.75f, 0.8f),
                 MouseFilter = Control.MouseFilterEnum.Pass
             };
@@ -160,7 +160,7 @@ public partial class ModSettingsDialog : CanvasLayer
             var addBtn = new Button
             {
                 Text = " + ",
-                TooltipText = $"Add '{potion.Title}' to player inventory",
+                TooltipText = $"Add {potion.Title}",
                 CustomMinimumSize = new Vector2(36, 32)
             };
             string capturedId = potion.TypeName;
@@ -208,7 +208,7 @@ public partial class ModSettingsDialog : CanvasLayer
     {
         var root = new VBoxContainer
         {
-            Name = "Current Potions",
+            Name = "Current",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
@@ -217,10 +217,10 @@ public partial class ModSettingsDialog : CanvasLayer
         var topBarBox = new HBoxContainer();
         topBarBox.AddThemeConstantOverride("separation", 12);
         
-        var titleLabel = new Label { Text = "Equipped Potion Slots & Inventory:", Modulate = new Color(0.4f, 0.95f, 0.6f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        var titleLabel = new Label { Text = "Equipped Potions:", Modulate = new Color(0.4f, 0.95f, 0.6f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         topBarBox.AddChild(titleLabel);
 
-        var slotLabel = new Label { Text = "Max Potion Slots: " };
+        var slotLabel = new Label { Text = "Slots: " };
         topBarBox.AddChild(slotLabel);
 
         _potionSlotsSpin = new SpinBox 
@@ -229,7 +229,7 @@ public partial class ModSettingsDialog : CanvasLayer
             MaxValue = 10, 
             Step = 1, 
             Value = PotionDirector.GetMaxPotionSlots(), 
-            TooltipText = "Real-time maximum potion slots. Changes update dynamically in real time and shift top-bar room/floor/boss icons." 
+            TooltipText = "Max potion slots (1–10)." 
         }.MakeNumericOnly();
         _potionSlotsSpin.ValueChanged += val =>
         {
@@ -239,7 +239,7 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         topBarBox.AddChild(_potionSlotsSpin);
 
-        var clearAllBtn = new Button { Text = " Discard All Potions " };
+        var clearAllBtn = new Button { Text = " Discard All " };
         clearAllBtn.Pressed += () =>
         {
             PotionDirector.ClearAllPotions();
@@ -332,7 +332,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
                 var emptyLabel = new Label
                 {
-                    Text = "[ Ready for Run • Starting Potion Slot ]",
+                    Text = "Empty (Pre-Run)",
                     Modulate = new Color(0.5f, 0.55f, 0.65f, 0.75f),
                     SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
                 };
@@ -417,7 +417,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
                 var metaLbl = new Label
                 {
-                    Text = $"{potion.Rarity} • {potion.Usage}",
+                    Text = $"{potion.Rarity} • {GameHelper.FormatPascalOrSnakeToWords(potion.Usage.ToString())}",
                     Modulate = new Color(0.65f, 0.7f, 0.8f, 0.85f),
                     MouseFilter = Control.MouseFilterEnum.Pass
                 };
@@ -458,7 +458,7 @@ public partial class ModSettingsDialog : CanvasLayer
             {
                 var emptyLabel = new Label
                 {
-                    Text = "[ Empty Slot ]",
+                    Text = "Empty",
                     Modulate = new Color(0.5f, 0.55f, 0.65f, 0.75f),
                     SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
                 };

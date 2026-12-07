@@ -39,7 +39,7 @@ public static class ModdingScreenHooks
                     var configBtn = new Button
                     {
                         Name = ModConfigButtonName,
-                        Text = "AIOTweaks Mod Settings",
+                        Text = "AIOTweaks Settings",
                         Modulate = new Color(0.35f, 0.85f, 1f),
                         CustomMinimumSize = new Vector2(230, 44),
                         SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd
@@ -95,7 +95,7 @@ public static class ModdingScreenHooks
                         var configBtn = new Button
                         {
                             Name = InfoConfigButtonName,
-                            Text = "Open AIOTweaks Configuration",
+                            Text = "AIOTweaks Settings",
                             Modulate = new Color(0.3f, 0.9f, 1f),
                             CustomMinimumSize = new Vector2(260, 48),
                             ZIndex = 50
@@ -212,7 +212,7 @@ public static class ModdingScreenHooks
             {
                 Name = "AIOTweaksBtn",
                 Text = "AIOTweaks",
-                TooltipText = "Open AIOTweaks Mod Settings & Pre-Run Tweaks",
+                TooltipText = "Open AIOTweaks settings",
                 Modulate = new Color(0.35f, 0.85f, 1f),
                 CustomMinimumSize = new Vector2(180, 46)
             };

@@ -72,7 +72,11 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private ColorRect? _backdrop;
     private PanelContainer? _dialogPanel;
+    private Control? _activeModalOverlay;
     private TabContainer? _tabs;
+
+    private static Texture2D? _confirmWarnIcon;
+    private static Texture2D? _confirmInfoIcon;
 
     private bool _isDragging = false;
     private Vector2 _dragOffset;
@@ -421,7 +425,14 @@ public partial class ModSettingsDialog : CanvasLayer
 
             if (isDialogOpen && keyEvent.Keycode == Key.Escape)
             {
-                CloseDialog();
+                if (_activeModalOverlay != null && GodotObject.IsInstanceValid(_activeModalOverlay))
+                {
+                    CloseActiveModal();
+                }
+                else
+                {
+                    CloseDialog();
+                }
                 GetViewport().SetInputAsHandled();
                 return;
             }
@@ -533,6 +544,7 @@ public partial class ModSettingsDialog : CanvasLayer
         }
 
         ModLogger.Verbose("ModSettingsDialog", "CloseDialog called.");
+        CloseActiveModal();
         _isDragging = false;
         _isResizing = false;
 
@@ -693,6 +705,50 @@ public partial class ModSettingsDialog : CanvasLayer
         theme.SetColor("font_hover_pressed_color", "CheckBox", new Color(0.75f, 0.96f, 1.0f, 1f));
         theme.SetColor("font_disabled_color", "CheckBox", new Color(0.45f, 0.48f, 0.54f, 0.75f));
 
+        static ImageTexture CreateCheckBoxIcon(bool isChecked, bool disabled)
+        {
+            const int size = 16;
+            var img = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
+            Color fill = isChecked
+                ? (disabled ? new Color(0.14f, 0.30f, 0.40f, 0.65f) : new Color(0.13f, 0.48f, 0.66f, 1f))
+                : (disabled ? new Color(0.08f, 0.10f, 0.14f, 0.65f) : new Color(0.09f, 0.11f, 0.15f, 1f));
+            Color border = isChecked
+                ? (disabled ? new Color(0.26f, 0.46f, 0.58f, 0.65f) : new Color(0.40f, 0.88f, 1.0f, 1f))
+                : (disabled ? new Color(0.22f, 0.25f, 0.32f, 0.65f) : new Color(0.33f, 0.42f, 0.55f, 1f));
+
+            img.Fill(fill);
+            for (int i = 0; i < size; i++)
+            {
+                img.SetPixel(i, 0, border);
+                img.SetPixel(i, size - 1, border);
+                img.SetPixel(0, i, border);
+                img.SetPixel(size - 1, i, border);
+            }
+
+            if (isChecked)
+            {
+                Color tick = disabled ? new Color(0.70f, 0.76f, 0.82f, 0.7f) : Colors.White;
+                (int X, int Y)[] pts =
+                [
+                    (3, 8), (4, 9), (5, 10), (6, 11),
+                    (7, 10), (8, 9), (9, 8), (10, 7), (11, 6), (12, 5)
+                ];
+                foreach (var (x, y) in pts)
+                {
+                    img.SetPixel(x, y, tick);
+                    img.SetPixel(x, y - 1, tick);
+                }
+            }
+
+            return ImageTexture.CreateFromImage(img);
+        }
+
+        theme.SetIcon("checked", "CheckBox", CreateCheckBoxIcon(true, false));
+        theme.SetIcon("unchecked", "CheckBox", CreateCheckBoxIcon(false, false));
+        theme.SetIcon("checked_disabled", "CheckBox", CreateCheckBoxIcon(true, true));
+        theme.SetIcon("unchecked_disabled", "CheckBox", CreateCheckBoxIcon(false, true));
+        theme.SetConstant("h_separation", "CheckBox", 8);
+
         var scrollTrack = MakeBox(new Color(0.06f, 0.07f, 0.10f, 0.85f), new Color(0.15f, 0.18f, 0.24f, 0.5f), radius: 4, padX: 2, padY: 2);
         var grabber = MakeBox(new Color(0.26f, 0.34f, 0.48f, 0.85f), new Color(0.35f, 0.46f, 0.64f, 0.9f), radius: 4, padX: 2, padY: 2);
         var grabberHover = MakeBox(new Color(0.34f, 0.58f, 0.82f, 0.95f), new Color(0.45f, 0.82f, 1.0f, 0.95f), radius: 4, padX: 2, padY: 2);
@@ -825,7 +881,7 @@ public partial class ModSettingsDialog : CanvasLayer
         {
             MouseFilter = Control.MouseFilterEnum.Stop,
             MouseDefaultCursorShape = Control.CursorShape.Move,
-            TooltipText = "Click and drag to move window"
+            TooltipText = "Drag to move"
         };
         header.GuiInput += @event =>
         {
@@ -855,9 +911,14 @@ public partial class ModSettingsDialog : CanvasLayer
             }
         };
 
+#if DEBUG
+        string titleText = $"  AIOTweaks v{ModEntry.GetVersionString()} (DEBUG)  ";
+#else
+        string titleText = $"  AIOTweaks v{ModEntry.GetVersionString()}  ";
+#endif
         var title = new Label
         {
-            Text = $"  AIOTweaks {ModEntry.GetVersionString()} - {ModEntry.BuildConfiguration}  ",
+            Text = titleText,
             Modulate = new Color(0.35f, 0.85f, 1f),
             MouseFilter = Control.MouseFilterEnum.Pass
         };
@@ -900,8 +961,8 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var defaultBtn = new Button 
         { 
-            Text = " Reset to Game Defaults ",
-            TooltipText = "Resets gameplay tweaks, multipliers, and sandbox cheats back to vanilla game defaults. Your hotkeys and keybindings are preserved."
+            Text = " Reset Defaults ",
+            TooltipText = "Reset tweaks and cheats to defaults. Keeps hotkeys."
         };
         defaultBtn.Pressed += () =>
         {
@@ -943,7 +1004,7 @@ public partial class ModSettingsDialog : CanvasLayer
             ModLogger.Info("Reset all tweaks and settings to game defaults (hotkeys preserved).");
         };
 
-        var doneBtn = new Button { Text = " Return to Game " };
+        var doneBtn = new Button { Text = " Close " };
         doneBtn.Pressed += CloseDialog;
 
         var resizeGrip = new Control
@@ -952,7 +1013,7 @@ public partial class ModSettingsDialog : CanvasLayer
             CustomMinimumSize = new Vector2(26, 26),
             MouseFilter = Control.MouseFilterEnum.Stop,
             MouseDefaultCursorShape = Control.CursorShape.Fdiagsize,
-            TooltipText = "Drag to resize window"
+            TooltipText = "Drag to resize"
         };
         resizeGrip.Draw += () =>
         {
@@ -1201,11 +1262,283 @@ public partial class ModSettingsDialog : CanvasLayer
         return card;
     }
 
+    private void CloseActiveModal()
+    {
+        if (_activeModalOverlay != null && GodotObject.IsInstanceValid(_activeModalOverlay))
+        {
+            _activeModalOverlay.QueueFree();
+        }
+        _activeModalOverlay = null;
+    }
+
+    private static Texture2D GetModalConfirmIcon(bool isDestructive)
+    {
+        if (isDestructive && _confirmWarnIcon != null && GodotObject.IsInstanceValid(_confirmWarnIcon)) return _confirmWarnIcon;
+        if (!isDestructive && _confirmInfoIcon != null && GodotObject.IsInstanceValid(_confirmInfoIcon)) return _confirmInfoIcon;
+
+        const int size = 24;
+        Color accent = isDestructive ? new Color(1f, 0.45f, 0.45f, 1f) : new Color(0.4f, 0.85f, 1f, 1f);
+        Color bg = isDestructive ? new Color(0.24f, 0.08f, 0.09f, 1f) : new Color(0.08f, 0.18f, 0.26f, 1f);
+        var img = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
+        img.Fill(bg);
+
+        for (int i = 0; i < size; i++)
+        {
+            img.SetPixel(i, 0, accent);
+            img.SetPixel(i, size - 1, accent);
+            img.SetPixel(0, i, accent);
+            img.SetPixel(size - 1, i, accent);
+        }
+
+        if (isDestructive)
+        {
+            // "!" glyph
+            for (int y = 5; y <= 14; y++)
+            {
+                img.SetPixel(11, y, accent);
+                img.SetPixel(12, y, accent);
+            }
+            for (int y = 17; y <= 18; y++)
+            {
+                img.SetPixel(11, y, accent);
+                img.SetPixel(12, y, accent);
+            }
+        }
+        else
+        {
+            // "i" glyph
+            for (int y = 5; y <= 7; y++)
+            {
+                img.SetPixel(11, y, accent);
+                img.SetPixel(12, y, accent);
+            }
+            for (int y = 10; y <= 18; y++)
+            {
+                img.SetPixel(11, y, accent);
+                img.SetPixel(12, y, accent);
+            }
+        }
+
+        var tex = ImageTexture.CreateFromImage(img);
+        if (isDestructive) _confirmWarnIcon = tex;
+        else _confirmInfoIcon = tex;
+        return tex;
+    }
+
+    private Control OpenThemedModal(
+        string title,
+        Color accentColor,
+        Vector2 panelSize,
+        Control bodyContent,
+        string confirmText,
+        Action onConfirm,
+        bool confirmIsDestructive = false,
+        Control? footerLeftExtra = null,
+        Texture2D? headerIcon = null)
+    {
+        CloseActiveModal();
+
+        var overlay = new ColorRect
+        {
+            Name = "ModalOverlay",
+            Color = new Color(0f, 0f, 0f, 0.58f),
+            Theme = _dialogPanel?.Theme ?? CreateModTheme(),
+            MouseFilter = Control.MouseFilterEnum.Stop
+        };
+        overlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        overlay.GuiInput += @event =>
+        {
+            if (@event is InputEventMouseButton mouse && mouse.Pressed && mouse.ButtonIndex == MouseButton.Left)
+            {
+                CloseActiveModal();
+            }
+        };
+
+        var center = new CenterContainer
+        {
+            MouseFilter = Control.MouseFilterEnum.Pass
+        };
+        center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        overlay.AddChild(center);
+
+        var panel = new PanelContainer
+        {
+            CustomMinimumSize = panelSize,
+            MouseFilter = Control.MouseFilterEnum.Stop
+        };
+        panel.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+        {
+            BgColor = new Color(0.06f, 0.07f, 0.11f, 0.98f),
+            BorderColor = new Color(accentColor.R, accentColor.G, accentColor.B, 0.85f),
+            BorderWidthLeft = 1,
+            BorderWidthRight = 1,
+            BorderWidthTop = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 8,
+            CornerRadiusTopRight = 8,
+            CornerRadiusBottomLeft = 8,
+            CornerRadiusBottomRight = 8,
+            ContentMarginLeft = 14,
+            ContentMarginRight = 14,
+            ContentMarginTop = 12,
+            ContentMarginBottom = 12,
+            ShadowColor = new Color(0f, 0f, 0f, 0.75f),
+            ShadowSize = 14
+        });
+        center.AddChild(panel);
+
+        var rootVbox = new VBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        rootVbox.AddThemeConstantOverride("separation", 10);
+        panel.AddChild(rootVbox);
+
+        var header = new HBoxContainer();
+        header.AddThemeConstantOverride("separation", 8);
+        if (headerIcon != null)
+        {
+            header.AddChild(new TextureRect
+            {
+                Texture = headerIcon,
+                CustomMinimumSize = new Vector2(22, 22),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+            });
+        }
+        header.AddChild(new Label
+        {
+            Text = title,
+            Modulate = accentColor,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        });
+        var closeBtn = new Button
+        {
+            Text = " X ",
+            CustomMinimumSize = new Vector2(28, 24),
+            TooltipText = "Close (Esc)"
+        };
+        closeBtn.Pressed += CloseActiveModal;
+        header.AddChild(closeBtn);
+        rootVbox.AddChild(header);
+        rootVbox.AddChild(new HSeparator());
+
+        bodyContent.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        bodyContent.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        rootVbox.AddChild(bodyContent);
+        rootVbox.AddChild(new HSeparator());
+
+        var footer = new HBoxContainer();
+        footer.AddThemeConstantOverride("separation", 8);
+        if (footerLeftExtra != null)
+        {
+            footer.AddChild(footerLeftExtra);
+        }
+        footer.AddSpacer(false);
+
+        var cancelBtn = new Button
+        {
+            Text = " Cancel ",
+            CustomMinimumSize = new Vector2(88, 30)
+        };
+        cancelBtn.Pressed += CloseActiveModal;
+        footer.AddChild(cancelBtn);
+
+        var confirmBtn = new Button
+        {
+            Text = $" {confirmText} ",
+            CustomMinimumSize = new Vector2(110, 30)
+        };
+        Color btnBg = confirmIsDestructive ? new Color(0.32f, 0.11f, 0.12f, 0.98f) : new Color(0.12f, 0.25f, 0.36f, 0.98f);
+        Color btnHover = confirmIsDestructive ? new Color(0.46f, 0.15f, 0.17f, 1f) : new Color(0.17f, 0.36f, 0.52f, 1f);
+        Color btnPressed = confirmIsDestructive ? new Color(0.24f, 0.08f, 0.09f, 1f) : new Color(0.09f, 0.19f, 0.28f, 1f);
+        Color btnBorder = confirmIsDestructive ? new Color(1f, 0.42f, 0.42f, 0.9f) : new Color(accentColor.R, accentColor.G, accentColor.B, 0.9f);
+        static StyleBoxFlat MakeModalBtnBox(Color bg, Color border) => new()
+        {
+            BgColor = bg,
+            BorderColor = border,
+            BorderWidthLeft = 1,
+            BorderWidthRight = 1,
+            BorderWidthTop = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 4,
+            CornerRadiusTopRight = 4,
+            CornerRadiusBottomLeft = 4,
+            CornerRadiusBottomRight = 4,
+            ContentMarginLeft = 12,
+            ContentMarginRight = 12,
+            ContentMarginTop = 5,
+            ContentMarginBottom = 5
+        };
+        confirmBtn.AddThemeStyleboxOverride("normal", MakeModalBtnBox(btnBg, btnBorder));
+        confirmBtn.AddThemeStyleboxOverride("hover", MakeModalBtnBox(btnHover, Colors.White));
+        confirmBtn.AddThemeStyleboxOverride("pressed", MakeModalBtnBox(btnPressed, btnBorder));
+        confirmBtn.Pressed += onConfirm;
+        footer.AddChild(confirmBtn);
+
+        rootVbox.AddChild(footer);
+
+        AddChild(overlay);
+        _activeModalOverlay = overlay;
+
+        if (Engine.TimeScale > 0.05)
+        {
+            panel.Modulate = new Color(1f, 1f, 1f, 0f);
+            var tween = panel.CreateTween();
+            tween.SetSpeedScale(1f / Math.Clamp((float)Engine.TimeScale, 0.1f, 10f));
+            tween.TweenProperty(panel, "modulate:a", 1f, 0.10f)
+                .SetTrans(Tween.TransitionType.Quad)
+                .SetEase(Tween.EaseType.Out);
+        }
+
+        return overlay;
+    }
+
+    private void ShowConfirmModal(string title, string message, Action onConfirm, string confirmText = "Confirm", bool isDestructive = false)
+    {
+        Color accent = isDestructive ? new Color(1f, 0.45f, 0.45f) : new Color(0.4f, 0.85f, 1f);
+        var body = new HBoxContainer();
+        body.AddThemeConstantOverride("separation", 12);
+        body.AddChild(new TextureRect
+        {
+            Texture = GetModalConfirmIcon(isDestructive),
+            CustomMinimumSize = new Vector2(24, 24),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+        });
+        body.AddChild(new Label
+        {
+            Text = message,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            CustomMinimumSize = new Vector2(380, 0),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            Modulate = new Color(0.92f, 0.95f, 0.98f, 1f)
+        });
+
+        OpenThemedModal(
+            title,
+            accent,
+            new Vector2(460, 185),
+            body,
+            confirmText,
+            () =>
+            {
+                onConfirm();
+                CloseActiveModal();
+            },
+            confirmIsDestructive: isDestructive,
+            headerIcon: GetModalConfirmIcon(isDestructive));
+    }
+
     private Control BuildTweaksTab()
     {
         var scroll = new ScrollContainer 
         { 
-            Name = "Tweaks & Multipliers",
+            Name = "Tweaks",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
@@ -1243,7 +1576,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
         _tweaksRunLockNoticeLabel = new Label
         {
-            Text = "[Locked] Pre-run map generation & starting bonus settings are locked during an active run.\n(All options can be freely customized from the Main Menu)",
+            Text = "Pre-run settings are locked during an active run.",
             Modulate = new Color(1f, 0.7f, 0.6f)
         };
         _tweaksRunLockNoticeContainer.AddChild(_tweaksRunLockNoticeLabel);
@@ -1251,7 +1584,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var presetsBar = new HBoxContainer();
         presetsBar.AddThemeConstantOverride("separation", 8);
-        presetsBar.AddChild(new Label { Text = "Saved Preset: ", CustomMinimumSize = new Vector2(110, 0) });
+        presetsBar.AddChild(new Label { Text = "Preset: ", CustomMinimumSize = new Vector2(110, 0) });
 
         _presetOptionButton = new OptionButton { CustomMinimumSize = new Vector2(200, 0), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _presetOptionButton.ItemSelected += idx =>
@@ -1267,13 +1600,13 @@ public partial class ModSettingsDialog : CanvasLayer
 
         _presetNameInput = new LineEdit
         {
-            PlaceholderText = "New or existing preset name...",
+            PlaceholderText = "Preset name...",
             CustomMinimumSize = new Vector2(200, 0),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
         presetsBar.AddChild(_presetNameInput);
 
-        var savePresetBtn = new Button { Text = " Save Preset ", CustomMinimumSize = new Vector2(105, 30) };
+        var savePresetBtn = new Button { Text = " Save ", CustomMinimumSize = new Vector2(105, 30) };
         savePresetBtn.Pressed += () =>
         {
             string name = ResolveTargetPresetName();
@@ -1286,7 +1619,7 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         presetsBar.AddChild(savePresetBtn);
 
-        var loadPresetBtn = new Button { Text = " Load Preset ", CustomMinimumSize = new Vector2(105, 30) };
+        var loadPresetBtn = new Button { Text = " Load ", CustomMinimumSize = new Vector2(105, 30) };
         loadPresetBtn.Pressed += () =>
         {
             string name = ResolveTargetPresetName();
@@ -1329,7 +1662,7 @@ public partial class ModSettingsDialog : CanvasLayer
         presetsBar.AddChild(deletePresetBtn);
 
         RefreshPresetsDropdown();
-        rootVbox.AddChild(CreateSectionCard("Tweak Presets", presetsBar, new Color(0.55f, 0.85f, 1f)));
+        rootVbox.AddChild(CreateSectionCard("Presets", presetsBar, new Color(0.55f, 0.85f, 1f)));
 
         var grid = new GridContainer
         {
@@ -1353,42 +1686,42 @@ public partial class ModSettingsDialog : CanvasLayer
         
         var hotkeyNote = new Label 
         { 
-            Text = "Click any hotkey button and press a key or mouse thumb button (Mouse 4 / Mouse 5) to rebind (Esc or Right-Click to cancel, Backspace/Clear to remove). If left empty, default hotkeys (F1 for Console, F3 for GUI) will be automatically restored.", 
+            Text = "Click to bind a key or Mouse 4/5. Esc/Right-Click cancels; Backspace clears (F1/F3 restore defaults).", 
             Modulate = new Color(0.65f, 0.7f, 0.78f, 0.8f),
             AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
         hotkeysBox.AddChild(hotkeyNote);
 
-        hotkeysBox.AddChild(CreateHotkeyRow("Console Hotkey: ", out _consoleHotkeyBtn, () => _consoleHotkeyVal, val => _consoleHotkeyVal = val, GeneralConfig.DefaultConsoleHotkey));
-        hotkeysBox.AddChild(CreateHotkeyRow("GUI Menu Overlay Hotkey: ", out _guiHotkeyBtn, () => _guiHotkeyVal, val => _guiHotkeyVal = val, GeneralConfig.DefaultGuiOverlayHotkey));
-        hotkeysBox.AddChild(CreateHotkeyRow("Quick God Mode Hotkey: ", out _quickGodModeBtn, () => _quickGodModeVal, val => _quickGodModeVal = val));
-        hotkeysBox.AddChild(CreateHotkeyRow("Quick Kill All Enemies Hotkey: ", out _quickKillEnemiesBtn, () => _quickKillEnemiesVal, val => _quickKillEnemiesVal = val));
-        hotkeysBox.AddChild(CreateHotkeyRow("Quick Open Shop Hotkey: ", out _quickOpenShopBtn, () => _quickOpenShopVal, val => _quickOpenShopVal = val));
-        hotkeysBox.AddChild(CreateHotkeyRow("Quick Infinite Energy Hotkey: ", out _quickInfEnergyBtn, () => _quickInfEnergyVal, val => _quickInfEnergyVal = val));
-        hotkeysBox.AddChild(CreateHotkeyRow("Quick 1-Hit Kill Hotkey: ", out _quickOneHitKillBtn, () => _quickOneHitKillVal, val => _quickOneHitKillVal = val));
-        hotkeysBox.AddChild(CreateHotkeyRow("Quick Free Map Nav Hotkey: ", out _quickFreeMapNavBtn, () => _quickFreeMapNavVal, val => _quickFreeMapNavVal = val));
-        hotkeysBox.AddChild(CreateHotkeyRow("Quick End Turn Hotkey: ", out _quickEndTurnBtn, () => _quickEndTurnVal, val => _quickEndTurnVal = val));
-        hotkeysBox.AddChild(CreateHotkeyRow("Quick Game Speed Hotkey: ", out _quickGameSpeedBtn, () => _quickGameSpeedVal, val => _quickGameSpeedVal = val));
+        hotkeysBox.AddChild(CreateHotkeyRow("Console: ", out _consoleHotkeyBtn, () => _consoleHotkeyVal, val => _consoleHotkeyVal = val, GeneralConfig.DefaultConsoleHotkey));
+        hotkeysBox.AddChild(CreateHotkeyRow("Menu Overlay: ", out _guiHotkeyBtn, () => _guiHotkeyVal, val => _guiHotkeyVal = val, GeneralConfig.DefaultGuiOverlayHotkey));
+        hotkeysBox.AddChild(CreateHotkeyRow("God Mode: ", out _quickGodModeBtn, () => _quickGodModeVal, val => _quickGodModeVal = val));
+        hotkeysBox.AddChild(CreateHotkeyRow("Kill All Enemies: ", out _quickKillEnemiesBtn, () => _quickKillEnemiesVal, val => _quickKillEnemiesVal = val));
+        hotkeysBox.AddChild(CreateHotkeyRow("Open Shop: ", out _quickOpenShopBtn, () => _quickOpenShopVal, val => _quickOpenShopVal = val));
+        hotkeysBox.AddChild(CreateHotkeyRow("Infinite Energy: ", out _quickInfEnergyBtn, () => _quickInfEnergyVal, val => _quickInfEnergyVal = val));
+        hotkeysBox.AddChild(CreateHotkeyRow("1-Hit Kill: ", out _quickOneHitKillBtn, () => _quickOneHitKillVal, val => _quickOneHitKillVal = val));
+        hotkeysBox.AddChild(CreateHotkeyRow("Free Map Nav: ", out _quickFreeMapNavBtn, () => _quickFreeMapNavVal, val => _quickFreeMapNavVal = val));
+        hotkeysBox.AddChild(CreateHotkeyRow("End Turn: ", out _quickEndTurnBtn, () => _quickEndTurnVal, val => _quickEndTurnVal = val));
+        hotkeysBox.AddChild(CreateHotkeyRow("Game Speed: ", out _quickGameSpeedBtn, () => _quickGameSpeedVal, val => _quickGameSpeedVal = val));
 
         _showConsoleOnStartCheck = new CheckBox
         {
-            Text = " Show Debug Console on Startup",
-            TooltipText = "Automatically displays the floating Debug Console overlay when Slay the Spire 2 launches."
+            Text = " Open Console on Startup",
+            TooltipText = "Show the Debug Console automatically when the game launches."
         };
         _showConsoleOnStartCheck.Toggled += _ => MarkTweaksModified();
         hotkeysBox.AddChild(_showConsoleOnStartCheck);
 
-        leftCol.AddChild(CreateSectionCard("Keybindings & Hotkeys", hotkeysBox, new Color(0.4f, 0.85f, 1f)));
+        leftCol.AddChild(CreateSectionCard("Hotkeys", hotkeysBox, new Color(0.4f, 0.85f, 1f)));
 
         var preRunBox = new VBoxContainer();
         preRunBox.AddThemeConstantOverride("separation", 8);
 
         var mapRoomRow = new HBoxContainer();
-        mapRoomRow.AddChild(new Label { Text = "Map Size (Floors / Room Count): ", CustomMinimumSize = new Vector2(230, 0) });
-        _mapRoomCountSpin = new SpinBox { MinValue = 15, MaxValue = 50, Value = 15, Step = 1, TooltipText = "Sets the number of rooms/floors per act (15 to 50). Minimum 15 is required by map generator." }.MakeNumericOnly();
+        mapRoomRow.AddChild(new Label { Text = "Map Floors: ", CustomMinimumSize = new Vector2(230, 0) });
+        _mapRoomCountSpin = new SpinBox { MinValue = 15, MaxValue = 50, Value = 15, Step = 1, TooltipText = "Rooms per act (15–50)." }.MakeNumericOnly();
         _mapRoomWarningLabel = new Label
         {
-            Text = "  [Warning: >30 rooms may cause unexpected crashes and bugs]",
+            Text = "  Warning: >30 floors may be unstable",
             Modulate = new Color(1f, 0.45f, 0.3f),
             Visible = false
         };
@@ -1404,27 +1737,27 @@ public partial class ModSettingsDialog : CanvasLayer
         mapRoomRow.AddChild(_mapRoomWarningLabel);
         preRunBox.AddChild(mapRoomRow);
 
-        _goldSlider = AddSliderControl(preRunBox, "Gold Drop Multiplier:", 0.1f, 5.0f, 0.1f, 1.0f);
+        _goldSlider = AddSliderControl(preRunBox, "Gold Drops:", 0.1f, 5.0f, 0.1f, 1.0f);
         _goldSlider.ValueChanged += _ => MarkTweaksModified();
-        _shopDiscountSlider = AddSliderControl(preRunBox, "Shop Discount Multiplier:", 0.1f, 2.0f, 0.05f, 1.0f);
+        _shopDiscountSlider = AddSliderControl(preRunBox, "Shop Discount:", 0.1f, 2.0f, 0.05f, 1.0f);
         _shopDiscountSlider.ValueChanged += _ => MarkTweaksModified();
 
         var cardRewardRow = new HBoxContainer();
-        cardRewardRow.AddChild(new Label { Text = "Card Choices per Reward: ", CustomMinimumSize = new Vector2(230, 0) });
+        cardRewardRow.AddChild(new Label { Text = "Card Choices: ", CustomMinimumSize = new Vector2(230, 0) });
         _cardRewardSpin = new SpinBox { MinValue = 1, MaxValue = 10, Value = 3 }.MakeNumericOnly();
         _cardRewardSpin.ValueChanged += _ => MarkTweaksModified();
         cardRewardRow.AddChild(_cardRewardSpin);
         preRunBox.AddChild(cardRewardRow);
 
         var startGoldRow = new HBoxContainer();
-        startGoldRow.AddChild(new Label { Text = "Starting Gold Bonus: ", CustomMinimumSize = new Vector2(230, 0) });
+        startGoldRow.AddChild(new Label { Text = "Starting Gold: ", CustomMinimumSize = new Vector2(230, 0) });
         _bonusGoldSpin = new SpinBox { MinValue = 0, MaxValue = 9999, Step = 25, Value = 0 }.MakeNumericOnly();
         _bonusGoldSpin.ValueChanged += _ => MarkTweaksModified();
         startGoldRow.AddChild(_bonusGoldSpin);
         preRunBox.AddChild(startGoldRow);
 
         var startHpRow = new HBoxContainer();
-        startHpRow.AddChild(new Label { Text = "Starting Max HP Bonus: ", CustomMinimumSize = new Vector2(230, 0) });
+        startHpRow.AddChild(new Label { Text = "Starting Max HP: ", CustomMinimumSize = new Vector2(230, 0) });
         _bonusHpSpin = new SpinBox { MinValue = 0, MaxValue = 500, Step = 5, Value = 0 }.MakeNumericOnly();
         _bonusHpSpin.ValueChanged += _ => MarkTweaksModified();
         startHpRow.AddChild(_bonusHpSpin);
@@ -1432,23 +1765,23 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var startPotionSlotsRow = new HBoxContainer();
         startPotionSlotsRow.AddChild(new Label { Text = "Starting Potion Slots: ", CustomMinimumSize = new Vector2(230, 0) });
-        _potionSlotsPreRunSpin = new SpinBox { MinValue = 1, MaxValue = 10, Step = 1, Value = 3, TooltipText = "Default: 3. Leaving at default 3 preserves standard game logic and ascension penalties (e.g. Ascension 4+ Tight Belt starting with 2 slots)." }.MakeNumericOnly();
+        _potionSlotsPreRunSpin = new SpinBox { MinValue = 1, MaxValue = 10, Step = 1, Value = 3, TooltipText = "Default 3 (preserves Ascension slot penalties)." }.MakeNumericOnly();
         _potionSlotsPreRunSpin.ValueChanged += _ => MarkTweaksModified();
         startPotionSlotsRow.AddChild(_potionSlotsPreRunSpin);
         preRunBox.AddChild(startPotionSlotsRow);
 
         _allowMultipleRelicsCheck = new CheckBox 
         { 
-            Text = " Allow Multiple Relics (Equipped relics can reappear in chests, shops, and drops)", 
-            TooltipText = "When enabled, relics in your inventory will not be removed from reward/shop/chest grab bags." 
+            Text = " Allow Duplicate Relics", 
+            TooltipText = "Owned relics can appear again in shops, chests, and rewards." 
         };
         _allowMultipleRelicsCheck.Toggled += _ => MarkTweaksModified();
         preRunBox.AddChild(_allowMultipleRelicsCheck);
 
         _forceNeowCheck = new CheckBox 
         { 
-            Text = " Spawn Neow at start? (Uncheck to skip Neow and start on map)", 
-            TooltipText = "Guarantees Neow blessing when checked. When unchecked, skips Neow and starts directly on the map.",
+            Text = " Spawn Neow at Start", 
+            TooltipText = "Uncheck to skip Neow and start directly on the map.",
             ButtonPressed = ConfigManager.Current.PreRunTweaks.ForceNeowBonus
         };
         _forceNeowCheck.Toggled += _ => MarkTweaksModified();
@@ -1457,21 +1790,21 @@ public partial class ModSettingsDialog : CanvasLayer
         preRunBox.AddChild(new HSeparator());
         var seedHeaderRow = new HBoxContainer();
         seedHeaderRow.AddThemeConstantOverride("separation", 8);
-        seedHeaderRow.AddChild(new Label { Text = "--- Run Seed & Procedural Variety ---", Modulate = new Color(0.3f, 0.85f, 1f) });
+        seedHeaderRow.AddChild(new Label { Text = "Run Seed", Modulate = new Color(0.3f, 0.85f, 1f) });
         seedHeaderRow.AddChild(new Label 
         { 
             Text = "[BETA]", 
             Modulate = new Color(1f, 0.75f, 0.25f),
-            TooltipText = "The seeding system is currently in beta." 
+            TooltipText = "Seed override is experimental." 
         });
         preRunBox.AddChild(seedHeaderRow);
 
         var seedRow = new HBoxContainer();
-        seedRow.AddChild(new Label { Text = "Custom Run Seed: ", CustomMinimumSize = new Vector2(230, 0) });
+        seedRow.AddChild(new Label { Text = "Custom Seed: ", CustomMinimumSize = new Vector2(230, 0) });
 
         _customSeedInput = new LineEdit
         {
-            PlaceholderText = "Random (Leave blank for new seed)",
+            PlaceholderText = "Random",
             CustomMinimumSize = new Vector2(220, 0),
             MaxLength = 16
         };
@@ -1516,7 +1849,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
         _seedStatusLabel = new Label
         {
-            Text = "Procedural: A fresh unique seed will be rolled automatically on embarkation.",
+            Text = "Random seed on run start.",
             Modulate = new Color(0.6f, 0.95f, 0.6f)
         };
         preRunBox.AddChild(_seedStatusLabel);
@@ -1524,13 +1857,13 @@ public partial class ModSettingsDialog : CanvasLayer
         var activeSeedRow = new HBoxContainer();
         _activeRunSeedLabel = new Label
         {
-            Text = "Active Run Seed: (No active run)",
+            Text = "Active Seed: None",
             CustomMinimumSize = new Vector2(320, 0),
             Modulate = new Color(0.7f, 0.7f, 0.7f)
         };
         activeSeedRow.AddChild(_activeRunSeedLabel);
 
-        var copyActiveSeedBtn = new Button { Text = " Copy Active Seed " };
+        var copyActiveSeedBtn = new Button { Text = " Copy " };
         copyActiveSeedBtn.Pressed += () =>
         {
             string? s = RunTweaksSaveManager.GetActiveRunSeed();
@@ -1545,25 +1878,25 @@ public partial class ModSettingsDialog : CanvasLayer
 
         _bypassTutorialCheck = new CheckBox
         {
-            Text = " Force Procedural Encounters (Bypass Tutorial & Discovery Locks)",
-            TooltipText = "When enabled (default), bypasses the game's hardcoded tutorial encounters/bosses/card rewards on fresh or modded profiles, ensuring true procedural variety.",
+            Text = " Skip Tutorial Locks",
+            TooltipText = "Bypass fixed tutorial encounters, bosses, and rewards on new profiles.",
             ButtonPressed = ConfigManager.Current.PreRunTweaks.BypassTutorialAndDiscoveryLocks
         };
         _bypassTutorialCheck.Toggled += _ => MarkTweaksModified();
         preRunBox.AddChild(_bypassTutorialCheck);
 
         leftCol.AddChild(CreateSectionCard(
-            "Pre-Run Tweaks & Map Generation (Pre-Run Only)",
+            "Pre-Run & Map",
             preRunBox,
             new Color(1f, 0.85f, 0.35f),
             onReset: () => ResetPreRunSection(),
-            resetTooltip: "Reset pre-run map size, rewards, starting bonuses, and seed to defaults",
+            resetTooltip: "Reset pre-run and map settings",
             captureResetButton: btn => _preRunResetBtn = btn));
 
         var endlessBox = new VBoxContainer();
         endlessBox.AddThemeConstantOverride("separation", 8);
 
-        _endlessModeCheck = new CheckBox { Text = " Enable Endless Mode (Scale enemies each loop)" };
+        _endlessModeCheck = new CheckBox { Text = " Endless Mode", TooltipText = "Loop back to Act 1 after victory with stronger enemies." };
         _endlessModeCheck.Toggled += val =>
         {
             if (_isLoadingSettings) return;
@@ -1581,7 +1914,7 @@ public partial class ModSettingsDialog : CanvasLayer
         endlessBox.AddChild(_endlessModeCheck);
 
         var endlessMultRow = new HBoxContainer();
-        endlessMultRow.AddChild(new Label { Text = "Endless Loop Scaling Multiplier: ", CustomMinimumSize = new Vector2(230, 0) });
+        endlessMultRow.AddChild(new Label { Text = "Loop Enemy Scaling: ", CustomMinimumSize = new Vector2(230, 0) });
         _endlessMultiplierSpin = new SpinBox { MinValue = 1.0, MaxValue = 10.0, Step = 0.1, Value = 2.0 }.MakeNumericOnly();
         _endlessMultiplierSpin.ValueChanged += val =>
         {
@@ -1600,7 +1933,7 @@ public partial class ModSettingsDialog : CanvasLayer
         endlessMultRow.AddChild(_endlessMultiplierSpin);
         endlessBox.AddChild(endlessMultRow);
 
-        _freeMapNavCheck = new CheckBox { Text = " Free Map Navigation (Click & travel to ANY room freely on map)" };
+        _freeMapNavCheck = new CheckBox { Text = " Free Map Navigation", TooltipText = "Travel freely to any room on the map." };
         _freeMapNavCheck.Toggled += val =>
         {
             if (_isLoadingSettings) return;
@@ -1615,48 +1948,48 @@ public partial class ModSettingsDialog : CanvasLayer
         endlessBox.AddChild(_freeMapNavCheck);
 
         leftCol.AddChild(CreateSectionCard(
-            "Endless Mode & Map Navigation",
+            "Endless & Map",
             endlessBox,
             new Color(0.8f, 0.55f, 1f),
             onReset: () => ResetEndlessSection(),
-            resetTooltip: "Reset Endless Mode and Free Map Navigation to defaults"));
+            resetTooltip: "Reset Endless and map navigation"));
 
         var weightsBox = new VBoxContainer();
         weightsBox.AddThemeConstantOverride("separation", 8);
 
         var fairNote = new Label
         {
-            Text = "Note: Non-default map multipliers mark runs as Seeded/Custom (locks achievements). Keep all at 1.0x for standard runs.",
+            Text = "Non-default weights mark the run as Custom (disables achievements).",
             Modulate = new Color(1f, 0.8f, 0.4f),
             AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
         weightsBox.AddChild(fairNote);
 
-        _eliteSlider = AddSliderControl(weightsBox, "Elite Encounter Weight:", 0.0f, 5.0f, 0.1f, 1.0f);
+        _eliteSlider = AddSliderControl(weightsBox, "Elites:", 0.0f, 5.0f, 0.1f, 1.0f);
         _eliteSlider.ValueChanged += _ => MarkTweaksModified();
-        _shopSlider = AddSliderControl(weightsBox, "Shop Node Weight:", 0.0f, 5.0f, 0.1f, 1.0f);
+        _shopSlider = AddSliderControl(weightsBox, "Shops:", 0.0f, 5.0f, 0.1f, 1.0f);
         _shopSlider.ValueChanged += _ => MarkTweaksModified();
-        _eventSlider = AddSliderControl(weightsBox, "Event / Unknown Weight:", 0.0f, 5.0f, 0.1f, 1.0f);
+        _eventSlider = AddSliderControl(weightsBox, "Events:", 0.0f, 5.0f, 0.1f, 1.0f);
         _eventSlider.ValueChanged += _ => MarkTweaksModified();
-        _restSlider = AddSliderControl(weightsBox, "Rest Site Weight:", 0.0f, 5.0f, 0.1f, 1.0f);
+        _restSlider = AddSliderControl(weightsBox, "Rest Sites:", 0.0f, 5.0f, 0.1f, 1.0f);
         _restSlider.ValueChanged += _ => MarkTweaksModified();
-        _combatSlider = AddSliderControl(weightsBox, "Normal Combat Weight:", 0.0f, 5.0f, 0.1f, 1.0f);
+        _combatSlider = AddSliderControl(weightsBox, "Combats:", 0.0f, 5.0f, 0.1f, 1.0f);
         _combatSlider.ValueChanged += _ => MarkTweaksModified();
-        _treasureSlider = AddSliderControl(weightsBox, "Treasure Room Multiplier:", 0.0f, 5.0f, 0.1f, 1.0f);
+        _treasureSlider = AddSliderControl(weightsBox, "Treasure:", 0.0f, 5.0f, 0.1f, 1.0f);
         _treasureSlider.ValueChanged += _ => MarkTweaksModified();
 
         rightCol.AddChild(CreateSectionCard(
-            "Map Node Generation Weights",
+            "Map Node Weights",
             weightsBox,
             new Color(0.45f, 0.95f, 0.65f),
             onReset: () => ResetMapWeightsSection(),
-            resetTooltip: "Reset all 6 map node generation weights back to 1.0x",
+            resetTooltip: "Reset map weights to 1.0x",
             captureResetButton: btn => _weightsResetBtn = btn));
 
         var enemyBox = new VBoxContainer();
         enemyBox.AddThemeConstantOverride("separation", 8);
 
-        _enemyHpSlider = AddSliderControl(enemyBox, "Enemy Health Multiplier:", 0.1f, 10.0f, 0.1f, 1.0f);
+        _enemyHpSlider = AddSliderControl(enemyBox, "Enemy HP:", 0.1f, 10.0f, 0.1f, 1.0f);
         _enemyHpSlider.ValueChanged += val =>
         {
             if (_isLoadingSettings) return;
@@ -1671,7 +2004,7 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         _enemyHpSlider.DragEnded += changed => { if (changed) RunTweaksSaveManager.SaveActiveSnapshot(); };
 
-        _enemyDmgSlider = AddSliderControl(enemyBox, "Enemy Damage Multiplier:", 0.0f, 10.0f, 0.1f, 1.0f);
+        _enemyDmgSlider = AddSliderControl(enemyBox, "Enemy Damage:", 0.0f, 10.0f, 0.1f, 1.0f);
         _enemyDmgSlider.ValueChanged += val =>
         {
             if (_isLoadingSettings) return;
@@ -1686,7 +2019,7 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         _enemyDmgSlider.DragEnded += changed => { if (changed) RunTweaksSaveManager.SaveActiveSnapshot(); };
 
-        _enemyDefSlider = AddSliderControl(enemyBox, "Enemy Defend/Block Multiplier:", 0.0f, 10.0f, 0.1f, 1.0f);
+        _enemyDefSlider = AddSliderControl(enemyBox, "Enemy Block:", 0.0f, 10.0f, 0.1f, 1.0f);
         _enemyDefSlider.ValueChanged += val =>
         {
             if (_isLoadingSettings) return;
@@ -1702,16 +2035,16 @@ public partial class ModSettingsDialog : CanvasLayer
         _enemyDefSlider.DragEnded += changed => { if (changed) RunTweaksSaveManager.SaveActiveSnapshot(); };
 
         rightCol.AddChild(CreateSectionCard(
-            "Enemy Multipliers & Scaling",
+            "Enemy Scaling",
             enemyBox,
             new Color(1f, 0.45f, 0.45f),
             onReset: () => ResetEnemyScalingSection(),
-            resetTooltip: "Reset enemy HP, damage, and defend multipliers to 1.0x"));
+            resetTooltip: "Reset enemy scaling to 1.0x"));
 
         var playerScalingBox = new VBoxContainer();
         playerScalingBox.AddThemeConstantOverride("separation", 8);
 
-        _playerDmgSlider = AddSliderControl(playerScalingBox, "Player Damage Multiplier:", 0.0f, 10.0f, 0.1f, 1.0f);
+        _playerDmgSlider = AddSliderControl(playerScalingBox, "Player Damage:", 0.0f, 10.0f, 0.1f, 1.0f);
         _playerDmgSlider.ValueChanged += val =>
         {
             if (_isLoadingSettings) return;
@@ -1726,7 +2059,7 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         _playerDmgSlider.DragEnded += changed => { if (changed) RunTweaksSaveManager.SaveActiveSnapshot(); };
 
-        _playerDefSlider = AddSliderControl(playerScalingBox, "Player Defend/Block Multiplier:", 0.0f, 10.0f, 0.1f, 1.0f);
+        _playerDefSlider = AddSliderControl(playerScalingBox, "Player Block:", 0.0f, 10.0f, 0.1f, 1.0f);
         _playerDefSlider.ValueChanged += val =>
         {
             if (_isLoadingSettings) return;
@@ -1742,8 +2075,8 @@ public partial class ModSettingsDialog : CanvasLayer
         _playerDefSlider.DragEnded += changed => { if (changed) RunTweaksSaveManager.SaveActiveSnapshot(); };
 
         var maxEnergyRow = new HBoxContainer();
-        maxEnergyRow.AddChild(new Label { Text = "Max Energy Count: ", CustomMinimumSize = new Vector2(230, 0) });
-        _maxEnergySpin = new SpinBox { MinValue = 1, MaxValue = 20, Step = 1, Value = GameHelper.GetPlayerMaxEnergy(), TooltipText = "Sets the baseline Max Energy count. Dynamically reads and syncs with the active game state." }.MakeNumericOnly();
+        maxEnergyRow.AddChild(new Label { Text = "Max Energy: ", CustomMinimumSize = new Vector2(230, 0) });
+        _maxEnergySpin = new SpinBox { MinValue = 1, MaxValue = 20, Step = 1, Value = GameHelper.GetPlayerMaxEnergy(), TooltipText = "Base max energy per turn." }.MakeNumericOnly();
         _maxEnergySpin.ValueChanged += val =>
         {
             if (_isLoadingSettings) return;
@@ -1754,8 +2087,8 @@ public partial class ModSettingsDialog : CanvasLayer
         maxEnergyRow.AddChild(_maxEnergySpin);
         playerScalingBox.AddChild(maxEnergyRow);
 
-        _gameSpeedSlider = AddSliderControl(playerScalingBox, "Game Speed Multiplier:", 0.5f, 4.0f, 0.25f, 1.0f);
-        _gameSpeedSlider.TooltipText = "Adjusts global Godot engine time scale (0.50x to 4.00x).";
+        _gameSpeedSlider = AddSliderControl(playerScalingBox, "Game Speed:", 0.5f, 4.0f, 0.25f, 1.0f);
+        _gameSpeedSlider.TooltipText = "Game speed scale (0.5x–4.0x).";
         _gameSpeedSlider.ValueChanged += val =>
         {
             if (_isLoadingSettings) return;
@@ -1763,74 +2096,74 @@ public partial class ModSettingsDialog : CanvasLayer
             MarkTweaksModified();
         };
 
-        _orbValueSlider = AddSliderControl(playerScalingBox, "Orb Value Multiplier:", 0.0f, 10.0f, 0.1f, 1.0f);
+        _orbValueSlider = AddSliderControl(playerScalingBox, "Orb Value:", 0.0f, 10.0f, 0.1f, 1.0f);
         _orbValueSlider.ValueChanged += _ => MarkTweaksModified();
 
         var bonusOrbRow = new HBoxContainer();
-        bonusOrbRow.AddChild(new Label { Text = "Bonus Orb Passive Triggers: ", CustomMinimumSize = new Vector2(230, 0) });
+        bonusOrbRow.AddChild(new Label { Text = "Extra Orb Passives: ", CustomMinimumSize = new Vector2(230, 0) });
         _bonusOrbPassiveSpin = new SpinBox { MinValue = 0, MaxValue = 10, Step = 1, Value = 0 }.MakeNumericOnly();
         _bonusOrbPassiveSpin.ValueChanged += _ => MarkTweaksModified();
         bonusOrbRow.AddChild(_bonusOrbPassiveSpin);
         playerScalingBox.AddChild(bonusOrbRow);
 
-        _summonAmountSlider = AddSliderControl(playerScalingBox, "Summon Amount Multiplier:", 0.0f, 10.0f, 0.1f, 1.0f);
+        _summonAmountSlider = AddSliderControl(playerScalingBox, "Summon Amount:", 0.0f, 10.0f, 0.1f, 1.0f);
         _summonAmountSlider.ValueChanged += _ => MarkTweaksModified();
 
         var bonusCardPlayRow = new HBoxContainer();
-        bonusCardPlayRow.AddChild(new Label { Text = "Bonus Card Play Count: ", CustomMinimumSize = new Vector2(230, 0) });
+        bonusCardPlayRow.AddChild(new Label { Text = "Extra Card Plays: ", CustomMinimumSize = new Vector2(230, 0) });
         _bonusCardPlaySpin = new SpinBox { MinValue = 0, MaxValue = 5, Step = 1, Value = 0 }.MakeNumericOnly();
         _bonusCardPlaySpin.ValueChanged += _ => MarkTweaksModified();
         bonusCardPlayRow.AddChild(_bonusCardPlaySpin);
         playerScalingBox.AddChild(bonusCardPlayRow);
 
         var bonusXRow = new HBoxContainer();
-        bonusXRow.AddChild(new Label { Text = "Bonus X-Cost Value: ", CustomMinimumSize = new Vector2(230, 0) });
+        bonusXRow.AddChild(new Label { Text = "Bonus X-Cost: ", CustomMinimumSize = new Vector2(230, 0) });
         _bonusXValueSpin = new SpinBox { MinValue = 0, MaxValue = 10, Step = 1, Value = 0 }.MakeNumericOnly();
         _bonusXValueSpin.ValueChanged += _ => MarkTweaksModified();
         bonusXRow.AddChild(_bonusXValueSpin);
         playerScalingBox.AddChild(bonusXRow);
 
         rightCol.AddChild(CreateSectionCard(
-            "Player & Combat Scaling",
+            "Player Scaling",
             playerScalingBox,
             new Color(0.35f, 0.85f, 1f),
             onReset: () => ResetPlayerScalingSection(),
-            resetTooltip: "Reset player scaling, max energy, game speed, orbs, and card bonuses to defaults"));
+            resetTooltip: "Reset player scaling to defaults"));
 
         var economyBox = new VBoxContainer();
         economyBox.AddThemeConstantOverride("separation", 8);
 
-        _restHealSlider = AddSliderControl(economyBox, "Rest Site Heal Multiplier:", 0.25f, 5.0f, 0.25f, 1.0f);
+        _restHealSlider = AddSliderControl(economyBox, "Rest Heal:", 0.25f, 5.0f, 0.25f, 1.0f);
         _restHealSlider.ValueChanged += _ => MarkTweaksModified();
 
-        _cardUpgradeChanceSlider = AddSliderControl(economyBox, "Card Upgrade Chance Mult:", 0.0f, 10.0f, 0.1f, 1.0f);
+        _cardUpgradeChanceSlider = AddSliderControl(economyBox, "Card Upgrade Odds:", 0.0f, 10.0f, 0.1f, 1.0f);
         _cardUpgradeChanceSlider.ValueChanged += _ => MarkTweaksModified();
 
         var rewardPickRow = new HBoxContainer();
-        rewardPickRow.AddChild(new Label { Text = "Card Reward Pick Count: ", CustomMinimumSize = new Vector2(230, 0) });
+        rewardPickRow.AddChild(new Label { Text = "Card Reward Picks: ", CustomMinimumSize = new Vector2(230, 0) });
         _cardRewardPickSpin = new SpinBox { MinValue = 1, MaxValue = 5, Step = 1, Value = 1 }.MakeNumericOnly();
         _cardRewardPickSpin.ValueChanged += _ => MarkTweaksModified();
         rewardPickRow.AddChild(_cardRewardPickSpin);
         economyBox.AddChild(rewardPickRow);
 
-        _guaranteedPotionsCheck = new CheckBox { Text = " Guaranteed Potion Drops after combat" };
+        _guaranteedPotionsCheck = new CheckBox { Text = " Guaranteed Potion Drops" };
         _guaranteedPotionsCheck.Toggled += _ => MarkTweaksModified();
         economyBox.AddChild(_guaranteedPotionsCheck);
 
-        _unlimitedShopRemovalCheck = new CheckBox { Text = " Unlimited Shop Card Removal" };
+        _unlimitedShopRemovalCheck = new CheckBox { Text = " Unlimited Shop Removal" };
         _unlimitedShopRemovalCheck.Toggled += _ => MarkTweaksModified();
         economyBox.AddChild(_unlimitedShopRemovalCheck);
 
-        _autoRefillShopCheck = new CheckBox { Text = " Auto-Refill Shop after purchasing" };
+        _autoRefillShopCheck = new CheckBox { Text = " Auto-Refill Shop" };
         _autoRefillShopCheck.Toggled += _ => MarkTweaksModified();
         economyBox.AddChild(_autoRefillShopCheck);
 
         rightCol.AddChild(CreateSectionCard(
-            "Rest, Rewards & Shop Tweaks",
+            "Rest, Rewards & Shop",
             economyBox,
             new Color(1f, 0.75f, 0.35f),
             onReset: () => ResetRestRewardsShopSection(),
-            resetTooltip: "Reset rest heal, upgrade odds, card picks, potion drops, and shop tweaks to defaults"));
+            resetTooltip: "Reset rest, reward, and shop tweaks"));
 
         return scroll;
     }
@@ -2050,13 +2383,13 @@ public partial class ModSettingsDialog : CanvasLayer
         string text = _customSeedInput?.Text?.Trim() ?? "";
         if (string.IsNullOrEmpty(text))
         {
-            _seedStatusLabel.Text = "Procedural: A fresh unique seed will be rolled automatically on embarkation.";
+            _seedStatusLabel.Text = "Random seed on run start.";
             _seedStatusLabel.Modulate = new Color(0.6f, 0.95f, 0.6f);
         }
         else
         {
             string canonical = MegaCrit.Sts2.Core.Helpers.SeedHelper.CanonicalizeSeed(text);
-            _seedStatusLabel.Text = $"Custom Seed: '{canonical}' (Next run will start in Custom Mode with fixed RNG seed)";
+            _seedStatusLabel.Text = $"Custom seed: '{canonical}' (starts in Custom Mode)";
             _seedStatusLabel.Modulate = new Color(1f, 0.85f, 0.3f);
         }
     }
@@ -2068,12 +2401,12 @@ public partial class ModSettingsDialog : CanvasLayer
 
         if (!string.IsNullOrEmpty(activeSeed))
         {
-            _activeRunSeedLabel.Text = $"Active Run Seed: {activeSeed}";
+            _activeRunSeedLabel.Text = $"Active Seed: {activeSeed}";
             _activeRunSeedLabel.Modulate = new Color(0.4f, 0.9f, 1f);
         }
         else
         {
-            _activeRunSeedLabel.Text = "Active Run Seed: (No active run)";
+            _activeRunSeedLabel.Text = "Active Seed: None";
             _activeRunSeedLabel.Modulate = new Color(0.6f, 0.6f, 0.6f);
         }
     }
@@ -2116,15 +2449,15 @@ public partial class ModSettingsDialog : CanvasLayer
             {
                 _tweaksRunLockNoticeContainer.Visible = true;
                 var activeSnap = RunTweaksSaveManager.ActiveSnapshot;
-                string modeText = (activeSnap?.IsCustom ?? false) ? "Custom (Seeded/Fair Mode)" : "Standard (Non-Custom)";
-                string endlessText = (RuntimeStateManager.CurrentEndlessLoopCount > 0) ? $", Endless Loop #{RuntimeStateManager.CurrentEndlessLoopCount}" : "";
-                _tweaksRunLockNoticeLabel.Text = $"[Active Run In Progress - {modeText}{endlessText}]\nMap generation & starting modifiers are locked to this run's snapshot. Any changes saved below will apply when you start your NEXT run.";
+                string modeText = (activeSnap?.IsCustom ?? false) ? "Custom" : "Standard";
+                string endlessText = (RuntimeStateManager.CurrentEndlessLoopCount > 0) ? $" • Loop #{RuntimeStateManager.CurrentEndlessLoopCount}" : "";
+                _tweaksRunLockNoticeLabel.Text = $"Active run ({modeText}{endlessText}) — pre-run settings locked; changes apply next run.";
                 _tweaksRunLockNoticeLabel.Modulate = new Color(1f, 0.85f, 0.4f);
             }
             else
             {
                 _tweaksRunLockNoticeContainer.Visible = true;
-                _tweaksRunLockNoticeLabel.Text = "[Ready for Next Run]\nPre-run tweaks and map generation settings configured below will be applied when you embark on your next run.";
+                _tweaksRunLockNoticeLabel.Text = "Pre-run settings below apply to your next run.";
                 _tweaksRunLockNoticeLabel.Modulate = new Color(0.4f, 0.9f, 1f);
             }
         }
@@ -2196,6 +2529,7 @@ public partial class ModSettingsDialog : CanvasLayer
         if (_noEtherealExhaustCheck != null) _noEtherealExhaustCheck.ButtonPressed = RuntimeStateManager.NoEtherealExhaustEnabled;
         if (_noCardAfflictionsCheck != null) _noCardAfflictionsCheck.ButtonPressed = RuntimeStateManager.NoCardAfflictionsEnabled;
         if (_bonusDrawSpin != null) _bonusDrawSpin.Value = sandbox.BonusDrawPerTurn;
+        RefreshCombatCheatToggleVisuals();
 
         RefreshPresetsDropdown(_presetNameInput?.Text?.Trim());
 
@@ -2397,7 +2731,7 @@ public partial class ModSettingsDialog : CanvasLayer
         _previousAssignVal = currentVal;
         _activeFallbackDefault = fallbackDefault;
 
-        button.Text = "Press key or mouse thumb button... (Esc: Cancel)";
+        button.Text = "Press a key... (Esc to cancel)";
         button.Modulate = new Color(1f, 0.85f, 0.3f);
     }
 
@@ -2436,12 +2770,12 @@ public partial class ModSettingsDialog : CanvasLayer
         string displayKey = GameHelper.FormatHotkeyDisplay(keyVal, fallbackDefault);
         if (string.IsNullOrWhiteSpace(displayKey) || displayKey.Equals("None", StringComparison.OrdinalIgnoreCase))
         {
-            btn.Text = "None (Assign Key)";
+            btn.Text = "None";
             btn.Modulate = new Color(0.7f, 0.7f, 0.75f);
         }
         else
         {
-            btn.Text = $"{displayKey} (Assign Key)";
+            btn.Text = displayKey;
             btn.Modulate = Colors.White;
         }
     }
@@ -2460,7 +2794,8 @@ public partial class ModSettingsDialog : CanvasLayer
         var assignBtn = new Button
         {
             CustomMinimumSize = new Vector2(180, 32),
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            TooltipText = "Click to bind"
         };
         UpdateHotkeyButtonText(assignBtn, getVal(), fallbackDefault);
 
@@ -2524,7 +2859,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
         if (presets.Count == 0)
         {
-            _presetOptionButton.AddItem("(No saved presets)", 0);
+            _presetOptionButton.AddItem("(No presets)", 0);
             _presetOptionButton.SetItemMetadata(0, "");
             _presetOptionButton.SetItemDisabled(0, true);
             _presetOptionButton.Select(0);
@@ -2587,6 +2922,14 @@ public partial class FormattedTooltipPanel : PanelContainer
 }
 
 public partial class FormattedTooltipLabel : Label
+{
+    public override Control? _MakeCustomTooltip(string forText)
+    {
+        return ModSettingsDialog.CreateFormattedTooltip(forText);
+    }
+}
+
+public partial class FormattedTooltipCheckBox : CheckBox
 {
     public override Control? _MakeCustomTooltip(string forText)
     {

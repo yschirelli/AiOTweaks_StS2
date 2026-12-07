@@ -339,10 +339,10 @@ public partial class ModEntry : Node
             {
                 var customStrings = new Dictionary<string, string>
                 {
-                    { "AIOTWEAKS_ENDLESS_LEAVE.title", "Continue (Victory)" },
-                    { "AIOTWEAKS_ENDLESS_LEAVE.description", "Proceed to the Victory screen." },
-                    { "AIOTWEAKS_ENDLESS_PROCEED.title", "(Endless) Continue Run (Loop to Act 1)" },
-                    { "AIOTWEAKS_ENDLESS_PROCEED.description", "Loop back to Act 1 with scaled enemies. Keep all progress." }
+                    { "AIOTWEAKS_ENDLESS_LEAVE.title", "Victory" },
+                    { "AIOTWEAKS_ENDLESS_LEAVE.description", "End the run and claim victory." },
+                    { "AIOTWEAKS_ENDLESS_PROCEED.title", "Endless: Loop to Act 1" },
+                    { "AIOTWEAKS_ENDLESS_PROCEED.description", "Loop back to Act 1 with stronger enemies. Keep your deck, relics, and gold." }
                 };
 
                 var ancientsTable = LocManager.Instance.GetTable("ancients");

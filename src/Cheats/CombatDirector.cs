@@ -7,8 +7,10 @@ using AIOTweaks.Core.State;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.ValueProps;
 
 namespace AIOTweaks.Cheats;
@@ -147,15 +149,31 @@ public static class CombatDirector
 
     public static void AddEnergy(int amount)
     {
-        ModLogger.Verbose("CombatDirector", $"AddEnergy: amount={amount}. Dispatching 'energy {amount}' to DevConsole...");
+        if (amount == 0) return;
+        ModLogger.Verbose("CombatDirector", $"AddEnergy: amount={amount}.");
         try
         {
+            var player = GameHelper.GetActivePlayer();
+            if (player?.PlayerCombatState != null)
+            {
+                if (amount > 0)
+                {
+                    TaskHelper.RunSafely(PlayerCmd.GainEnergy(amount, player));
+                }
+                else
+                {
+                    TaskHelper.RunSafely(PlayerCmd.LoseEnergy(-amount, player));
+                }
+                ModLogger.Info($"Adjusted player Energy by {amount}.");
+                return;
+            }
+
             GameHelper.ExecuteConsoleCommand($"energy {amount}");
             ModLogger.Info($"Added {amount} Energy via DevConsole.");
         }
         catch (Exception ex)
         {
-            ModLogger.Error($"Failed to add {amount} energy.", ex);
+            ModLogger.Error($"Failed to adjust energy by {amount}.", ex);
         }
     }
 
@@ -347,9 +365,10 @@ public static class CombatDirector
         }
     }
 
-    public static bool ChannelOrb(string orbId)
+    public static bool ChannelOrb(string orbId, int count = 1)
     {
-        if (string.IsNullOrWhiteSpace(orbId)) return false;
+        if (string.IsNullOrWhiteSpace(orbId) || count <= 0) return false;
+        int clamped = Math.Clamp(count, 1, 20);
         try
         {
             var player = GameHelper.GetActivePlayer();
@@ -366,14 +385,8 @@ public static class CombatDirector
                 return false;
             }
 
-            var mutable = canonical.ToMutable();
-            if (mutable == null)
-            {
-                return false;
-            }
-
-            TaskHelper.RunSafely(OrbCmd.Channel(new BlockingPlayerChoiceContext(), mutable, player));
-            ModLogger.Info($"Channeled orb '{canonical.GetType().Name}'.");
+            TaskHelper.RunSafely(ChannelOrbAsync(canonical, player, clamped));
+            ModLogger.Info($"Channeled orb '{canonical.GetType().Name}' x{clamped}.");
             return true;
         }
         catch (Exception ex)
@@ -383,8 +396,31 @@ public static class CombatDirector
         }
     }
 
-    public static bool EvokeNextOrb()
+    private static async System.Threading.Tasks.Task ChannelOrbAsync(OrbModel canonical, Player player, int count)
     {
+        var choiceContext = new BlockingPlayerChoiceContext();
+        for (int i = 0; i < count; i++)
+        {
+            if (CombatManager.Instance == null || !CombatManager.Instance.IsInProgress || CombatManager.Instance.IsOverOrEnding)
+            {
+                break;
+            }
+            if (player.PlayerCombatState?.OrbQueue == null)
+            {
+                break;
+            }
+            var mutable = canonical.ToMutable();
+            if (mutable == null)
+            {
+                break;
+            }
+            await OrbCmd.Channel(choiceContext, mutable, player);
+        }
+    }
+
+    public static bool EvokeNextOrb(int count = 1, bool keepOrb = false)
+    {
+        int clamped = Math.Clamp(count, 1, 99);
         try
         {
             var player = GameHelper.GetActivePlayer();
@@ -394,14 +430,80 @@ public static class CombatDirector
                 return false;
             }
 
-            TaskHelper.RunSafely(OrbCmd.EvokeNext(new BlockingPlayerChoiceContext(), player, true));
-            ModLogger.Info("Evoked next orb.");
+            TaskHelper.RunSafely(EvokeNextOrbAsync(player, clamped, keepOrb));
+            ModLogger.Info($"Evoked next orb x{clamped}{(keepOrb ? " (kept orb)" : "")}.");
             return true;
         }
         catch (Exception ex)
         {
             ModLogger.Error("Failed to evoke next orb", ex);
             return false;
+        }
+    }
+
+    private static async System.Threading.Tasks.Task EvokeNextOrbAsync(Player player, int count, bool keepOrb)
+    {
+        var choiceContext = new BlockingPlayerChoiceContext();
+        for (int i = 0; i < count; i++)
+        {
+            if (CombatManager.Instance == null || !CombatManager.Instance.IsInProgress || CombatManager.Instance.IsOverOrEnding)
+            {
+                break;
+            }
+            var orbQueue = player.PlayerCombatState?.OrbQueue;
+            if (orbQueue == null || orbQueue.Orbs.Count == 0)
+            {
+                break;
+            }
+            bool dequeue = !keepOrb && i == count - 1;
+            await OrbCmd.EvokeNext(choiceContext, player, dequeue);
+        }
+    }
+
+    public static bool EvokeAllOrbs(int evokeCountPerOrb = 1)
+    {
+        int clamped = Math.Clamp(evokeCountPerOrb, 1, 99);
+        try
+        {
+            var player = GameHelper.GetActivePlayer();
+            var orbQueue = player?.PlayerCombatState?.OrbQueue;
+            if (orbQueue == null || orbQueue.Orbs.Count == 0)
+            {
+                ModLogger.Warn("EvokeAllOrbs: No channeled orbs to evoke.");
+                return false;
+            }
+
+            int orbCount = orbQueue.Orbs.Count;
+            TaskHelper.RunSafely(EvokeAllOrbsAsync(player!, orbCount, clamped));
+            ModLogger.Info($"Evoked all {orbCount} orb(s) x{clamped} each.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error("Failed to evoke all orbs", ex);
+            return false;
+        }
+    }
+
+    private static async System.Threading.Tasks.Task EvokeAllOrbsAsync(Player player, int orbCount, int evokeCountPerOrb)
+    {
+        var choiceContext = new BlockingPlayerChoiceContext();
+        for (int o = 0; o < orbCount; o++)
+        {
+            for (int i = 0; i < evokeCountPerOrb; i++)
+            {
+                if (CombatManager.Instance == null || !CombatManager.Instance.IsInProgress || CombatManager.Instance.IsOverOrEnding)
+                {
+                    return;
+                }
+                var orbQueue = player.PlayerCombatState?.OrbQueue;
+                if (orbQueue == null || orbQueue.Orbs.Count == 0)
+                {
+                    return;
+                }
+                bool dequeue = i == evokeCountPerOrb - 1;
+                await OrbCmd.EvokeNext(choiceContext, player, dequeue);
+            }
         }
     }
 

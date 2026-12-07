@@ -487,7 +487,7 @@ public static partial class GameHelper
                 : FormatPascalOrSnakeToWords(potion.GetType().Name);
             var sb = new System.Text.StringBuilder();
             sb.AppendLine($"[b]{title}[/b]");
-            sb.AppendLine($"[color=#99AAB5]Rarity: {potion.Rarity} | Usage: {potion.Usage}[/color]");
+            sb.AppendLine($"[color=#99AAB5]{potion.Rarity} • {FormatPascalOrSnakeToWords(potion.Usage.ToString())}[/color]");
 
             string desc = GetPotionDescription(potion);
             if (!string.IsNullOrWhiteSpace(desc))
@@ -808,7 +808,7 @@ public static partial class GameHelper
                 : FormatPascalOrSnakeToWords(power.GetType().Name);
             var sb = new System.Text.StringBuilder();
             sb.AppendLine($"[b]{title}[/b]");
-            sb.AppendLine($"[color=#99AAB5]Type: {power.Type} | Stack: {power.StackType}[/color]");
+            sb.AppendLine($"[color=#99AAB5]{power.Type}[/color]");
 
             string desc = GetPowerDescription(power);
             if (!string.IsNullOrWhiteSpace(desc))
@@ -1268,7 +1268,7 @@ public static partial class GameHelper
             var ev = GetEventModel(info.Id);
             var sb = new System.Text.StringBuilder();
             sb.AppendLine(info.DisplayName);
-            sb.AppendLine($"Category: {(info.IsAncient ? "Ancient Event" : "Standard Event")} | Type: {info.TypeName} | ID: {info.Id}");
+            sb.AppendLine($"{(info.IsAncient ? "Ancient" : "Event")} • ID: {info.Id}");
 
             if (ev != null)
             {
@@ -1367,7 +1367,7 @@ public static partial class GameHelper
                 if (optionLines.Count > 0)
                 {
                     sb.AppendLine();
-                    sb.AppendLine("Choices / Options:");
+                    sb.AppendLine("Choices:");
                     foreach (var line in optionLines)
                     {
                         sb.AppendLine(line);
@@ -1534,7 +1534,7 @@ public static partial class GameHelper
 
             var sb = new System.Text.StringBuilder();
             sb.AppendLine($"[b]{title}[/b]");
-            sb.AppendLine($"[color=#99AAB5]Type: {card.Type} | Rarity: {card.Rarity}[/color]");
+            sb.AppendLine($"[color=#99AAB5]{card.Rarity} {card.Type}[/color]");
 
             if (card.EnergyCost != null)
             {
@@ -1543,15 +1543,15 @@ public static partial class GameHelper
                     : (card.EnergyCost.HasLocalModifiers 
                         ? card.EnergyCost.GetResolved().ToString() 
                         : (card.EnergyCost.Canonical >= 0 ? card.EnergyCost.Canonical.ToString() : "Unplayable"));
-                sb.AppendLine($"[color=#87CEEB]Energy Cost: {energyCostText}[/color]");
+                sb.AppendLine($"[color=#87CEEB]Cost: {energyCostText}[/color]");
             }
             if (card.HasStarCostX)
             {
-                sb.AppendLine("[color=#EFC851]Star Cost: X[/color]");
+                sb.AppendLine("[color=#EFC851]Stars: X[/color]");
             }
             else if (card.CurrentStarCost > 0 || card.CanonicalStarCost > 0)
             {
-                sb.AppendLine($"[color=#EFC851]Star Cost: {(card.CurrentStarCost > 0 ? card.CurrentStarCost : card.CanonicalStarCost)}[/color]");
+                sb.AppendLine($"[color=#EFC851]Stars: {(card.CurrentStarCost > 0 ? card.CurrentStarCost : card.CanonicalStarCost)}[/color]");
             }
 
             string desc = GetCardDescription(card);
@@ -1896,6 +1896,135 @@ public static partial class GameHelper
         catch { }
 
         return null;
+    }
+
+    public static Texture2D? GetEnchantmentIcon(EnchantmentModel? enchantment)
+    {
+        if (enchantment == null) return null;
+        try
+        {
+            if (enchantment.Icon != null) return enchantment.Icon;
+
+            foreach (string? path in new[] { enchantment.IconPath, enchantment.IntendedIconPath })
+            {
+                if (!string.IsNullOrEmpty(path))
+                {
+                    try
+                    {
+                        var tex = GD.Load<Texture2D>(path);
+                        if (tex != null) return tex;
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    public static string GetEnchantmentTitle(EnchantmentModel? enchantment, string fallbackId = "")
+    {
+        if (enchantment != null)
+        {
+            try
+            {
+                string? raw = enchantment.Title?.GetFormattedText();
+                if (!string.IsNullOrWhiteSpace(raw)) return CleanBbCode(raw);
+            }
+            catch { }
+            return FormatPascalOrSnakeToWords(enchantment.GetType().Name);
+        }
+        return !string.IsNullOrWhiteSpace(fallbackId) ? FormatPascalOrSnakeToWords(fallbackId) : "Enchantment";
+    }
+
+    public static string GetEnchantmentDescription(EnchantmentModel? enchantment)
+    {
+        if (enchantment == null) return "";
+        try
+        {
+            string desc = "";
+            try { desc = enchantment.DynamicDescription?.GetFormattedText() ?? ""; } catch { }
+            if (string.IsNullOrWhiteSpace(desc))
+            {
+                try { desc = enchantment.DynamicExtraCardText?.GetFormattedText() ?? ""; } catch { }
+            }
+            if (string.IsNullOrWhiteSpace(desc))
+            {
+                try { desc = enchantment.HoverTip.Description ?? ""; } catch { }
+            }
+            if (!string.IsNullOrWhiteSpace(desc))
+            {
+                desc = ResolveDynamicVariables(desc, enchantment);
+            }
+            return desc.Trim();
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    public static string GetEnchantmentFullTooltip(EnchantmentModel? enchantment, CardModel? targetCard = null)
+    {
+        if (enchantment == null) return "";
+        try
+        {
+            string title = GetEnchantmentTitle(enchantment);
+            string typeName = enchantment.GetType().Name;
+            bool isStackable = false;
+            try { isStackable = enchantment.IsStackable; } catch { }
+
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine($"[b]{title}[/b]");
+            sb.AppendLine($"[color=#99AAB5]ID: {typeName} | {(isStackable ? "Stackable" : "Single")}[/color]");
+
+            if (targetCard != null)
+            {
+                try
+                {
+                    if (!enchantment.CanEnchant(targetCard))
+                    {
+                        sb.AppendLine("[color=#F6AD55]Sandbox Override: Normally restricted for this card type.[/color]");
+                    }
+                }
+                catch { }
+            }
+
+            string desc = GetEnchantmentDescription(enchantment);
+            sb.AppendLine();
+            sb.AppendLine(!string.IsNullOrWhiteSpace(desc) ? desc : "[color=#99AAB5]No description available.[/color]");
+
+            try
+            {
+                var hoverTips = enchantment.HoverTips;
+                if (hoverTips != null)
+                {
+                    foreach (var tip in hoverTips)
+                    {
+                        if (tip is HoverTip ht)
+                        {
+                            string tipTitle = (ht.Title ?? "").Trim();
+                            string tipDesc = (ht.Description ?? "").Trim();
+                            if (!string.IsNullOrWhiteSpace(tipTitle) && !string.IsNullOrWhiteSpace(tipDesc) &&
+                                !tipTitle.Equals(title, StringComparison.OrdinalIgnoreCase))
+                            {
+                                sb.AppendLine();
+                                sb.AppendLine($"[color=#EFC851][b][{tipTitle}][/b][/color]");
+                                sb.AppendLine(tipDesc);
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return sb.ToString().TrimEnd();
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Debug($"GetEnchantmentFullTooltip error: {ex.Message}");
+            return enchantment.GetType().Name;
+        }
     }
 
     public static EnchantmentModel? CreateEnchantment(EnchantmentModel canonical, decimal amount = 1)
@@ -2346,6 +2475,8 @@ public static partial class GameHelper
         };
     }
 
+    private static readonly Dictionary<MegaCrit.Sts2.Core.Entities.Cards.CardKeyword, Texture2D> _keywordIconCache = new();
+
     /// <summary>
     /// Returns a distinct theme color for rendering keyword badges.
     /// </summary>
@@ -2362,6 +2493,155 @@ public static partial class GameHelper
             MegaCrit.Sts2.Core.Entities.Cards.CardKeyword.Sly => new Color(0.3f, 0.95f, 0.85f),        // Teal / Sly
             _ => new Color(0.8f, 0.8f, 0.8f)
         };
+    }
+
+    public static string GetKeywordTitle(CardKeyword keyword)
+    {
+        try
+        {
+            if (HoverTipFactory.FromKeyword(keyword) is HoverTip ht && !string.IsNullOrWhiteSpace(ht.Title))
+            {
+                return CleanBbCode(ht.Title);
+            }
+        }
+        catch { }
+        return keyword.ToString();
+    }
+
+    public static string GetKeywordDescription(CardKeyword keyword)
+    {
+        try
+        {
+            if (HoverTipFactory.FromKeyword(keyword) is HoverTip ht && !string.IsNullOrWhiteSpace(ht.Description))
+            {
+                return ht.Description.Trim();
+            }
+        }
+        catch { }
+
+        return keyword switch
+        {
+            CardKeyword.Ethereal => "If this card is still in your hand at the end of turn, Exhaust it.",
+            CardKeyword.Exhaust => "Removed from your combat deck until the end of combat when played.",
+            CardKeyword.Eternal => "Cannot be Exhausted or removed during combat.",
+            CardKeyword.Unplayable => "This card cannot be played from your hand.",
+            CardKeyword.Retain => "Stays in your hand at the end of your turn instead of being discarded.",
+            CardKeyword.Innate => "Always starts in your opening hand on Turn 1.",
+            CardKeyword.Sly => "Triggers or stays active when discarded or played cleanly.",
+            _ => $"Card keyword: {keyword}."
+        };
+    }
+
+    public static string GetKeywordFullTooltip(CardKeyword keyword)
+    {
+        string title = GetKeywordTitle(keyword);
+        string desc = GetKeywordDescription(keyword);
+        return $"[b]{title}[/b]\n[color=#99AAB5]Card Attribute / Keyword[/color]\n\n{desc}";
+    }
+
+    public static Texture2D GetKeywordIcon(CardKeyword keyword)
+    {
+        if (_keywordIconCache.TryGetValue(keyword, out var cached) && GodotObject.IsInstanceValid(cached))
+        {
+            return cached;
+        }
+
+        try
+        {
+            if (HoverTipFactory.FromKeyword(keyword) is HoverTip ht && ht.Icon != null)
+            {
+                _keywordIconCache[keyword] = ht.Icon;
+                return ht.Icon;
+            }
+        }
+        catch { }
+
+        const int size = 20;
+        Color accent = GetKeywordBadgeColor(keyword);
+        Color bg = new(0.09f, 0.11f, 0.16f, 1f);
+        var img = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
+        img.Fill(bg);
+
+        for (int i = 1; i < size - 1; i++)
+        {
+            img.SetPixel(i, 0, accent);
+            img.SetPixel(i, size - 1, accent);
+            img.SetPixel(0, i, accent);
+            img.SetPixel(size - 1, i, accent);
+        }
+
+        void Plot(int x, int y)
+        {
+            if (x >= 2 && x < size - 2 && y >= 2 && y < size - 2)
+            {
+                img.SetPixel(x, y, accent);
+            }
+        }
+
+        switch (keyword)
+        {
+            case CardKeyword.Ethereal:
+                // Hollow diamond
+                for (int d = 0; d <= 5; d++)
+                {
+                    Plot(9 - d, 4 + d); Plot(10 + d, 4 + d);
+                    Plot(9 - d, 15 - d); Plot(10 + d, 15 - d);
+                }
+                break;
+            case CardKeyword.Exhaust:
+                // Bold X
+                for (int i = -4; i <= 4; i++)
+                {
+                    Plot(9 + i, 9 + i); Plot(10 + i, 9 + i);
+                    Plot(9 + i, 10 - i); Plot(10 + i, 10 - i);
+                }
+                break;
+            case CardKeyword.Eternal:
+                // Concentric ring
+                for (int x = 5; x <= 14; x++)
+                {
+                    Plot(x, 5); Plot(x, 6);
+                    Plot(x, 13); Plot(x, 14);
+                }
+                for (int y = 5; y <= 14; y++)
+                {
+                    Plot(5, y); Plot(6, y);
+                    Plot(13, y); Plot(14, y);
+                }
+                break;
+            case CardKeyword.Unplayable:
+                // Slash-bar across center
+                for (int i = -5; i <= 5; i++)
+                {
+                    Plot(9 + i, 10 - i); Plot(10 + i, 10 - i);
+                }
+                for (int x = 6; x <= 13; x++) { Plot(x, 4); Plot(x, 15); }
+                for (int y = 6; y <= 13; y++) { Plot(4, y); Plot(15, y); }
+                break;
+            case CardKeyword.Retain:
+                // Shield / lock shape
+                for (int x = 5; x <= 14; x++) { Plot(x, 5); Plot(x, 6); }
+                for (int y = 6; y <= 12; y++) { Plot(5, y); Plot(6, y); Plot(13, y); Plot(14, y); }
+                for (int i = 0; i <= 4; i++) { Plot(6 + i, 12 + i / 2); Plot(13 - i, 12 + i / 2); }
+                break;
+            case CardKeyword.Innate:
+                // 4-point star
+                for (int i = 4; i <= 15; i++) { Plot(9, i); Plot(10, i); Plot(i, 9); Plot(i, 10); }
+                for (int d = -2; d <= 2; d++) { Plot(9 + d, 9 + d); Plot(9 + d, 10 - d); }
+                break;
+            default:
+                // Chevron (Sly / fallback)
+                for (int d = 0; d <= 5; d++)
+                {
+                    Plot(5 + d, 9 - d / 2); Plot(5 + d, 10 + d / 2);
+                    Plot(6 + d, 9 - d / 2); Plot(6 + d, 10 + d / 2);
+                }
+                break;
+        }
+
+        var tex = ImageTexture.CreateFromImage(img);
+        _keywordIconCache[keyword] = tex;
+        return tex;
     }
 
     public static IReadOnlyList<RelicModel>? GetPlayerRelics()

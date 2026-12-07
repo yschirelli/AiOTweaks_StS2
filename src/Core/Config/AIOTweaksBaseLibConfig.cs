@@ -17,7 +17,7 @@ public sealed class AIOTweaksBaseLibConfig : SimpleModConfig
         ModId = "AIOTweaks";
     }
 
-    [ConfigSection("Keybindings & Overlay")]
+    [ConfigSection("Hotkeys & UI")]
     [ConfigTextInput(TextInputPreset.Alphanumeric)]
     public static string GuiOverlayHotkey
     {
@@ -46,7 +46,7 @@ public sealed class AIOTweaksBaseLibConfig : SimpleModConfig
         }
     }
 
-    [ConfigButton("Reset GUI Position")]
+    [ConfigButton("Reset Window")]
     public static void ResetGuiLayoutAction()
     {
         ModLogger.Verbose("AIOTweaksBaseLibConfig", "ResetGuiLayoutAction clicked.");

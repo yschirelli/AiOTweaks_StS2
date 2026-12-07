@@ -20,7 +20,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private Control BuildCombatSandboxTab()
     {
-        var combatRoot = new VBoxContainer { Name = "Combat Sandbox", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        var combatRoot = new VBoxContainer { Name = "Combat", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
 
         var subTabs = new TabContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         combatRoot.AddChild(subTabs);
@@ -36,11 +36,30 @@ public partial class ModSettingsDialog : CanvasLayer
         return combatRoot;
     }
 
+    private static void UpdateCombatToggleVisual(CheckBox? cb)
+    {
+        if (cb == null || !GodotObject.IsInstanceValid(cb)) return;
+        cb.Modulate = cb.ButtonPressed ? new Color(0.55f, 1.0f, 0.72f) : Colors.White;
+    }
+
+    private void RefreshCombatCheatToggleVisuals()
+    {
+        UpdateCombatToggleVisual(_godModeCheck);
+        UpdateCombatToggleVisual(_infEnergyCheck);
+        UpdateCombatToggleVisual(_oneHitKillCheck);
+        UpdateCombatToggleVisual(_infPotionsCheck);
+        UpdateCombatToggleVisual(_noExhaustCheck);
+        UpdateCombatToggleVisual(_infStarsCheck);
+        UpdateCombatToggleVisual(_keepBlockCheck);
+        UpdateCombatToggleVisual(_noEtherealExhaustCheck);
+        UpdateCombatToggleVisual(_noCardAfflictionsCheck);
+    }
+
     private Control BuildCombatCheatsSubTab()
     {
         var scroll = new ScrollContainer 
         { 
-            Name = "Cheats & Actions",
+            Name = "Cheats",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
@@ -64,149 +83,153 @@ public partial class ModSettingsDialog : CanvasLayer
         cheatsGrid.AddThemeConstantOverride("v_separation", 10);
         cheatsBox.AddChild(cheatsGrid);
 
-        _godModeCheck = new CheckBox { Text = " God Mode (Immune to all incoming damage)" };
-        _godModeCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.GodModeEnabled = val; ConfigManager.SaveConfig(); };
-        cheatsGrid.AddChild(_godModeCheck);
+        void BindCombatToggle(CheckBox cb, Action<bool> setter)
+        {
+            cb.Toggled += val =>
+            {
+                UpdateCombatToggleVisual(cb);
+                if (_isLoadingSettings) return;
+                setter(val);
+                ConfigManager.SaveConfig();
+            };
+            cheatsGrid.AddChild(cb);
+        }
 
-        _infEnergyCheck = new CheckBox { Text = " Infinite Energy (Playing cards does not drain energy)" };
-        _infEnergyCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.InfiniteEnergyEnabled = val; ConfigManager.SaveConfig(); };
-        cheatsGrid.AddChild(_infEnergyCheck);
+        _godModeCheck = new CheckBox { Text = " God Mode" };
+        BindCombatToggle(_godModeCheck, val => RuntimeStateManager.GodModeEnabled = val);
 
-        _oneHitKillCheck = new CheckBox { Text = " 1-Hit Kill (Attacks deal lethal damage to enemies)" };
-        _oneHitKillCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.OneHitKillEnabled = val; ConfigManager.SaveConfig(); };
-        cheatsGrid.AddChild(_oneHitKillCheck);
+        _infEnergyCheck = new CheckBox { Text = " Infinite Energy" };
+        BindCombatToggle(_infEnergyCheck, val => RuntimeStateManager.InfiniteEnergyEnabled = val);
 
-        _infPotionsCheck = new CheckBox { Text = " Infinite Potions (Using potions does not consume them)" };
-        _infPotionsCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.InfinitePotionsEnabled = val; ConfigManager.SaveConfig(); };
-        cheatsGrid.AddChild(_infPotionsCheck);
+        _oneHitKillCheck = new CheckBox { Text = " 1-Hit Kill" };
+        BindCombatToggle(_oneHitKillCheck, val => RuntimeStateManager.OneHitKillEnabled = val);
 
-        _noExhaustCheck = new CheckBox { Text = " No Card Exhaust (Exhausted cards are retained)" };
-        _noExhaustCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.NoCardExhaustEnabled = val; ConfigManager.SaveConfig(); };
-        cheatsGrid.AddChild(_noExhaustCheck);
+        _infPotionsCheck = new CheckBox { Text = " Infinite Potions" };
+        BindCombatToggle(_infPotionsCheck, val => RuntimeStateManager.InfinitePotionsEnabled = val);
 
-        _infStarsCheck = new CheckBox { Text = " Infinite Stars (Star-cost cards do not drain stars)" };
-        _infStarsCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.InfiniteStarsEnabled = val; ConfigManager.SaveConfig(); };
-        cheatsGrid.AddChild(_infStarsCheck);
+        _noExhaustCheck = new CheckBox { Text = " No Exhaust", TooltipText = "Played Exhaust cards stay in your deck." };
+        BindCombatToggle(_noExhaustCheck, val => RuntimeStateManager.NoCardExhaustEnabled = val);
 
-        _keepBlockCheck = new CheckBox { Text = " Keep Block Between Turns (Block persists across turns)" };
-        _keepBlockCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.KeepBlockEnabled = val; ConfigManager.SaveConfig(); };
-        cheatsGrid.AddChild(_keepBlockCheck);
+        _infStarsCheck = new CheckBox { Text = " Infinite Stars" };
+        BindCombatToggle(_infStarsCheck, val => RuntimeStateManager.InfiniteStarsEnabled = val);
 
-        _noEtherealExhaustCheck = new CheckBox { Text = " No Ethereal Exhaust (Ethereal cards stay in hand)" };
-        _noEtherealExhaustCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.NoEtherealExhaustEnabled = val; ConfigManager.SaveConfig(); };
-        cheatsGrid.AddChild(_noEtherealExhaustCheck);
+        _keepBlockCheck = new CheckBox { Text = " Keep Block", TooltipText = "Block persists between turns." };
+        BindCombatToggle(_keepBlockCheck, val => RuntimeStateManager.KeepBlockEnabled = val);
 
-        _noCardAfflictionsCheck = new CheckBox { Text = " No Card Afflictions (Block enemy card afflictions)" };
-        _noCardAfflictionsCheck.Toggled += val => { if (_isLoadingSettings) return; RuntimeStateManager.NoCardAfflictionsEnabled = val; ConfigManager.SaveConfig(); };
-        cheatsGrid.AddChild(_noCardAfflictionsCheck);
+        _noEtherealExhaustCheck = new CheckBox { Text = " Keep Ethereal", TooltipText = "Ethereal cards do not exhaust at turn end." };
+        BindCombatToggle(_noEtherealExhaustCheck, val => RuntimeStateManager.NoEtherealExhaustEnabled = val);
+
+        _noCardAfflictionsCheck = new CheckBox { Text = " No Afflictions", TooltipText = "Block enemy card afflictions." };
+        BindCombatToggle(_noCardAfflictionsCheck, val => RuntimeStateManager.NoCardAfflictionsEnabled = val);
 
         var drawRow = new HBoxContainer();
-        drawRow.AddChild(new Label { Text = "Bonus Card Draw per Turn: ", CustomMinimumSize = new Vector2(200, 0) });
+        drawRow.AddChild(new Label { Text = "Bonus Draw: ", CustomMinimumSize = new Vector2(200, 0) });
         _bonusDrawSpin = new SpinBox { MinValue = 0, MaxValue = 10, Value = 0 }.MakeNumericOnly();
         _bonusDrawSpin.ValueChanged += val => { if (_isLoadingSettings) return; ConfigManager.Current.CombatSandbox.BonusDrawPerTurn = (int)val; ConfigManager.SaveConfig(); };
         drawRow.AddChild(_bonusDrawSpin);
         cheatsGrid.AddChild(drawRow);
 
-        rootVbox.AddChild(CreateSectionCard("Real-Time Combat Cheats", cheatsBox, new Color(1f, 0.45f, 0.45f)));
+        rootVbox.AddChild(CreateSectionCard("Combat Cheats", cheatsBox, new Color(1f, 0.45f, 0.45f)));
 
         var actionsBox = new VBoxContainer();
         actionsBox.AddThemeConstantOverride("separation", 10);
 
-        var actionGrid = new GridContainer
-        {
-            Columns = 3,
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
-        };
-        actionGrid.AddThemeConstantOverride("h_separation", 12);
-        actionGrid.AddThemeConstantOverride("v_separation", 8);
+        var topEncounterBar = new HBoxContainer();
+        topEncounterBar.AddThemeConstantOverride("separation", 12);
 
-        var killAllBtn = new Button 
-        { 
-            Text = " Kill All Enemies Now ",
-            CustomMinimumSize = new Vector2(180, 38)
+        var killAllBtn = new Button
+        {
+            Text = " Kill All Enemies ",
+            Modulate = new Color(1f, 0.75f, 0.75f),
+            CustomMinimumSize = new Vector2(190, 34)
         };
         killAllBtn.Pressed += CombatDirector.KillAllEnemies;
-
-        var draw3Btn = new Button 
-        { 
-            Text = " Draw 3 Cards ",
-            CustomMinimumSize = new Vector2(180, 38)
-        };
-        draw3Btn.Pressed += () => CombatDirector.DrawCards(3);
-
-        var energy3Btn = new Button 
-        { 
-            Text = " +3 Energy ",
-            CustomMinimumSize = new Vector2(180, 38)
-        };
-        energy3Btn.Pressed += () => CombatDirector.AddEnergy(3);
-
-        actionGrid.AddChild(killAllBtn);
-        actionGrid.AddChild(draw3Btn);
-        actionGrid.AddChild(energy3Btn);
 
         var endTurnBtn = new Button
         {
             Text = " End Turn ",
-            CustomMinimumSize = new Vector2(180, 38)
+            CustomMinimumSize = new Vector2(140, 34)
         };
         endTurnBtn.Pressed += CombatDirector.EndTurn;
-        actionGrid.AddChild(endTurnBtn);
 
-        var stars3Btn = new Button
-        {
-            Text = " +3 Stars ",
-            CustomMinimumSize = new Vector2(180, 38)
-        };
-        stars3Btn.Pressed += () => CombatDirector.AddStars(3);
-        actionGrid.AddChild(stars3Btn);
+        topEncounterBar.AddChild(killAllBtn);
+        topEncounterBar.AddChild(endTurnBtn);
+        actionsBox.AddChild(topEncounterBar);
+        actionsBox.AddChild(new HSeparator());
 
-        var block10Btn = new Button
+        var resourcesGrid = new GridContainer
         {
-            Text = " +10 Block ",
-            CustomMinimumSize = new Vector2(180, 38)
+            Columns = 2,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
-        block10Btn.Pressed += () =>
+        resourcesGrid.AddThemeConstantOverride("h_separation", 24);
+        resourcesGrid.AddThemeConstantOverride("v_separation", 10);
+
+        SpinBox AddActionRow(string labelText, int min, int max, int step, int def, string primaryText, Action<int> onPrimary, string? secondaryText = null, Action<int>? onSecondary = null)
+        {
+            var row = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            row.AddThemeConstantOverride("separation", 8);
+            row.AddChild(new Label { Text = labelText, CustomMinimumSize = new Vector2(115, 0) });
+
+            var spin = new SpinBox
+            {
+                MinValue = min,
+                MaxValue = max,
+                Step = step,
+                Value = def,
+                CustomMinimumSize = new Vector2(85, 0)
+            }.MakeNumericOnly();
+            row.AddChild(spin);
+
+            var primaryBtn = new Button { Text = primaryText, CustomMinimumSize = new Vector2(secondaryText != null ? 44 : 92, 32) };
+            primaryBtn.Pressed += () => onPrimary((int)spin.Value);
+            row.AddChild(primaryBtn);
+
+            if (secondaryText != null && onSecondary != null)
+            {
+                var secondaryBtn = new Button { Text = secondaryText, CustomMinimumSize = new Vector2(44, 32) };
+                secondaryBtn.Pressed += () => onSecondary((int)spin.Value);
+                row.AddChild(secondaryBtn);
+            }
+
+            resourcesGrid.AddChild(row);
+            return spin;
+        }
+
+        AddActionRow("Draw:", 1, 99, 1, 3, " Draw ", amt => CombatDirector.DrawCards(amt));
+        AddActionRow("Energy:", 1, 99, 1, 3, " + ", amt => CombatDirector.AddEnergy(amt), " - ", amt => CombatDirector.AddEnergy(-amt));
+        AddActionRow("Stars:", 1, 99, 1, 3, " + ", amt => CombatDirector.AddStars(amt), " - ", amt => CombatDirector.AddStars(-amt));
+        AddActionRow("Block:", 1, 999, 5, 10, " +Block ", amt =>
         {
             var player = GameHelper.GetActivePlayer();
-            if (player?.Creature != null)
-            {
-                CombatDirector.AddBlock(player.Creature, 10);
-            }
-        };
-        actionGrid.AddChild(block10Btn);
+            if (player?.Creature != null) CombatDirector.AddBlock(player.Creature, amt);
+        });
+        AddActionRow("Osty:", 1, 999, 5, 10, " Summon ", amt => CombatDirector.SummonOsty(amt));
 
-        var orbSlotBtn = new Button
-        {
-            Text = " +1 Orb Slot ",
-            CustomMinimumSize = new Vector2(180, 38)
-        };
-        orbSlotBtn.Pressed += () => CombatDirector.AddOrbSlots(1);
-        actionGrid.AddChild(orbSlotBtn);
+        actionsBox.AddChild(resourcesGrid);
+        rootVbox.AddChild(CreateSectionCard("Combat Actions", actionsBox, new Color(1f, 0.75f, 0.3f)));
 
-        var evokeOrbBtn = new Button
-        {
-            Text = " Evoke Orb ",
-            CustomMinimumSize = new Vector2(180, 38)
-        };
-        evokeOrbBtn.Pressed += () => CombatDirector.EvokeNextOrb();
-        actionGrid.AddChild(evokeOrbBtn);
+        var orbsBox = new VBoxContainer();
+        orbsBox.AddThemeConstantOverride("separation", 10);
 
-        var summonOstyBtn = new Button
-        {
-            Text = " Summon Osty +10 ",
-            CustomMinimumSize = new Vector2(180, 38)
-        };
-        summonOstyBtn.Pressed += () => CombatDirector.SummonOsty(10);
-        actionGrid.AddChild(summonOstyBtn);
+        var orbSlotsRow = new HBoxContainer();
+        orbSlotsRow.AddThemeConstantOverride("separation", 8);
+        orbSlotsRow.AddChild(new Label { Text = "Slots:", CustomMinimumSize = new Vector2(95, 0) });
+        var orbSlotSpin = new SpinBox { MinValue = 1, MaxValue = 10, Step = 1, Value = 1, CustomMinimumSize = new Vector2(85, 0) }.MakeNumericOnly();
+        var addSlotsBtn = new Button { Text = " + Slots ", CustomMinimumSize = new Vector2(84, 32) };
+        addSlotsBtn.Pressed += () => CombatDirector.AddOrbSlots((int)orbSlotSpin.Value);
+        var rmSlotsBtn = new Button { Text = " - Slots ", CustomMinimumSize = new Vector2(84, 32) };
+        rmSlotsBtn.Pressed += () => CombatDirector.AddOrbSlots(-(int)orbSlotSpin.Value);
+        orbSlotsRow.AddChild(orbSlotSpin);
+        orbSlotsRow.AddChild(addSlotsBtn);
+        orbSlotsRow.AddChild(rmSlotsBtn);
+        orbsBox.AddChild(orbSlotsRow);
 
-        actionsBox.AddChild(actionGrid);
+        var channelRow = new HBoxContainer();
+        channelRow.AddThemeConstantOverride("separation", 8);
+        channelRow.AddChild(new Label { Text = "Orb:", CustomMinimumSize = new Vector2(95, 0) });
 
-        var orbRow = new HBoxContainer();
-        orbRow.AddThemeConstantOverride("separation", 10);
-        orbRow.AddChild(new Label { Text = "Orb Type: ", CustomMinimumSize = new Vector2(85, 0) });
-
-        _orbSelectOption = new OptionButton { CustomMinimumSize = new Vector2(220, 34), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _orbSelectOption = new OptionButton { CustomMinimumSize = new Vector2(200, 32), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         var allOrbs = GameHelper.GetAllOrbInfos();
         for (int i = 0; i < allOrbs.Count; i++)
         {
@@ -218,26 +241,61 @@ public partial class ModSettingsDialog : CanvasLayer
                 _orbSelectOption.SetItemTooltip(i, orb.Description);
             }
         }
-        orbRow.AddChild(_orbSelectOption);
+        channelRow.AddChild(_orbSelectOption);
 
-        var channelOrbBtn = new Button
-        {
-            Text = " Channel Orb ",
-            CustomMinimumSize = new Vector2(160, 34)
-        };
+        channelRow.AddChild(new Label { Text = " x" });
+        var channelCountSpin = new SpinBox { MinValue = 1, MaxValue = 20, Step = 1, Value = 1, CustomMinimumSize = new Vector2(80, 0) }.MakeNumericOnly();
+        channelRow.AddChild(channelCountSpin);
+
+        var channelOrbBtn = new Button { Text = " Channel ", CustomMinimumSize = new Vector2(110, 32) };
         channelOrbBtn.Pressed += () =>
         {
             if (_orbSelectOption == null || _orbSelectOption.ItemCount == 0 || _orbSelectOption.Selected < 0) return;
             string orbId = _orbSelectOption.GetItemMetadata(_orbSelectOption.Selected).AsString();
             if (!string.IsNullOrEmpty(orbId))
             {
-                CombatDirector.ChannelOrb(orbId);
+                CombatDirector.ChannelOrb(orbId, (int)channelCountSpin.Value);
             }
         };
-        orbRow.AddChild(channelOrbBtn);
-        actionsBox.AddChild(orbRow);
+        channelRow.AddChild(channelOrbBtn);
+        orbsBox.AddChild(channelRow);
 
-        rootVbox.AddChild(CreateSectionCard("Immediate Combat Actions", actionsBox, new Color(1f, 0.75f, 0.3f)));
+        var evokeRow = new HBoxContainer();
+        evokeRow.AddThemeConstantOverride("separation", 8);
+        evokeRow.AddChild(new Label { Text = "Evoke:", CustomMinimumSize = new Vector2(95, 0) });
+        var evokeCountSpin = new SpinBox
+        {
+            MinValue = 1,
+            MaxValue = 99,
+            Step = 1,
+            Value = 1,
+            CustomMinimumSize = new Vector2(85, 0),
+            TooltipText = "Times to evoke"
+        }.MakeNumericOnly();
+        evokeRow.AddChild(evokeCountSpin);
+
+        var keepOrbCheck = new CheckBox
+        {
+            Text = " Keep Orb ",
+            TooltipText = "Evoke without removing the orb"
+        };
+        evokeRow.AddChild(keepOrbCheck);
+
+        var evokeNextBtn = new Button { Text = " Evoke Next ", CustomMinimumSize = new Vector2(115, 32) };
+        evokeNextBtn.Pressed += () => CombatDirector.EvokeNextOrb((int)evokeCountSpin.Value, keepOrbCheck.ButtonPressed);
+        evokeRow.AddChild(evokeNextBtn);
+
+        var evokeAllBtn = new Button
+        {
+            Text = " Evoke All ",
+            CustomMinimumSize = new Vector2(115, 32),
+            TooltipText = "Evoke all channeled orbs"
+        };
+        evokeAllBtn.Pressed += () => CombatDirector.EvokeAllOrbs((int)evokeCountSpin.Value);
+        evokeRow.AddChild(evokeAllBtn);
+        orbsBox.AddChild(evokeRow);
+
+        rootVbox.AddChild(CreateSectionCard("Orbs", orbsBox, new Color(0.35f, 0.85f, 1f)));
 
         return scroll;
     }
@@ -246,7 +304,7 @@ public partial class ModSettingsDialog : CanvasLayer
     {
         var scroll = new ScrollContainer 
         { 
-            Name = "Player Status Effects", 
+            Name = "Player Statuses", 
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, 
             SizeFlagsVertical = Control.SizeFlags.ExpandFill 
         };
@@ -262,10 +320,10 @@ public partial class ModSettingsDialog : CanvasLayer
         activeBox.AddThemeConstantOverride("separation", 8);
 
         var activeTopBar = new HBoxContainer();
-        var activeTitle = new Label { Text = "Current Active Buffs & Debuffs on Player:", Modulate = new Color(0.4f, 0.95f, 0.6f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        var activeTitle = new Label { Text = "Player Powers:", Modulate = new Color(0.4f, 0.95f, 0.6f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         activeTopBar.AddChild(activeTitle);
 
-        var clearAllPlayerPowersBtn = new Button { Text = " Clear All Player Statuses " };
+        var clearAllPlayerPowersBtn = new Button { Text = " Clear All " };
         clearAllPlayerPowersBtn.Pressed += () =>
         {
             var player = GameHelper.GetActivePlayer();
@@ -287,7 +345,7 @@ public partial class ModSettingsDialog : CanvasLayer
         _playerActiveStatusesGrid.AddThemeConstantOverride("v_separation", 8);
         activeBox.AddChild(_playerActiveStatusesGrid);
 
-        vbox.AddChild(CreateSectionCard("Active Player Powers", activeBox, new Color(0.4f, 0.85f, 1f)));
+        vbox.AddChild(CreateSectionCard("Active Powers", activeBox, new Color(0.4f, 0.85f, 1f)));
 
         var applyBox = new VBoxContainer();
         applyBox.AddThemeConstantOverride("separation", 8);
@@ -297,16 +355,16 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var searchInput = new LineEdit
         {
-            PlaceholderText = "Search status effects (e.g. 'Weak', 'Frail', 'Vulnerable', 'Strength', 'Dexterity', 'Poison')...",
+            PlaceholderText = "Search statuses...",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             ClearButtonEnabled = true
         };
         filterRow.AddChild(searchInput);
 
         var typeOption = new OptionButton { CustomMinimumSize = new Vector2(130, 0) };
-        typeOption.AddItem("All Types", 0);
-        typeOption.AddItem("Buffs Only", 1);
-        typeOption.AddItem("Debuffs Only", 2);
+        typeOption.AddItem("All", 0);
+        typeOption.AddItem("Buffs", 1);
+        typeOption.AddItem("Debuffs", 2);
         filterRow.AddChild(typeOption);
 
         var amountRow = new HBoxContainer();
@@ -391,7 +449,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
             var metaLbl = new Label
             {
-                Text = $"{power.Type} • {power.StackType}",
+                Text = power.Type.ToString(),
                 Modulate = new Color(0.6f, 0.65f, 0.72f, 0.8f),
                 ClipText = true,
                 MouseFilter = Control.MouseFilterEnum.Pass
@@ -403,7 +461,7 @@ public partial class ModSettingsDialog : CanvasLayer
             var applyBtn = new Button
             {
                 Text = " + ",
-                TooltipText = $"Apply '{power.DisplayName}' to player",
+                TooltipText = $"Apply {power.DisplayName}",
                 CustomMinimumSize = new Vector2(34, 28)
             };
             string capturedId = power.TypeName;
@@ -454,7 +512,7 @@ public partial class ModSettingsDialog : CanvasLayer
         searchInput.TextChanged += _ => ApplyFilter();
         typeOption.ItemSelected += _ => ApplyFilter();
 
-        vbox.AddChild(CreateSectionCard("Apply Status Effects (Buffs & Debuffs)", applyBox, new Color(0.45f, 0.95f, 0.65f)));
+        vbox.AddChild(CreateSectionCard("Apply Status", applyBox, new Color(0.45f, 0.95f, 0.65f)));
 
         return scroll;
     }
@@ -463,7 +521,7 @@ public partial class ModSettingsDialog : CanvasLayer
     {
         var scroll = new ScrollContainer 
         { 
-            Name = "Enemy Status Effects", 
+            Name = "Enemy Statuses", 
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, 
             SizeFlagsVertical = Control.SizeFlags.ExpandFill 
         };
@@ -481,16 +539,16 @@ public partial class ModSettingsDialog : CanvasLayer
         var topBar = new HBoxContainer();
         topBar.AddThemeConstantOverride("separation", 10);
 
-        topBar.AddChild(new Label { Text = "Target Enemy: ", CustomMinimumSize = new Vector2(105, 0) });
+        topBar.AddChild(new Label { Text = "Target: ", CustomMinimumSize = new Vector2(105, 0) });
         _enemyOptionButton = new OptionButton { CustomMinimumSize = new Vector2(250, 0), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        _enemyOptionButton.AddItem("All Active Enemies", 0);
+        _enemyOptionButton.AddItem("All Enemies", 0);
         _enemyOptionButton.ItemSelected += _ => RefreshEnemyActiveStatusesGrid();
         topBar.AddChild(_enemyOptionButton);
 
         var killEnemyBtn = new Button 
         { 
-            Text = " Kill Selected Enemy ",
-            TooltipText = "Instantly kill the selected enemy (or all active enemies if 'All' is selected)",
+            Text = " Kill ", 
+            TooltipText = "Kill selected enemy (or all)",
             CustomMinimumSize = new Vector2(160, 0)
         };
         killEnemyBtn.Pressed += () =>
@@ -523,7 +581,7 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         topBar.AddChild(killEnemyBtn);
 
-        var clearAllEnemyPowersBtn = new Button { Text = " Clear Enemy Statuses " };
+        var clearAllEnemyPowersBtn = new Button { Text = " Clear Statuses " };
         clearAllEnemyPowersBtn.Pressed += () =>
         {
             var enemies = GameHelper.GetActiveCombatEnemies();
@@ -557,7 +615,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var hpBlockBar = new HBoxContainer();
         hpBlockBar.AddThemeConstantOverride("separation", 8);
-        hpBlockBar.AddChild(new Label { Text = "HP / Block Amount: ", CustomMinimumSize = new Vector2(130, 0) });
+        hpBlockBar.AddChild(new Label { Text = "HP / Block: ", CustomMinimumSize = new Vector2(130, 0) });
         _enemyHpBlockAmountSpin = new SpinBox { MinValue = 0, MaxValue = 99999, Step = 10, Value = 20, CustomMinimumSize = new Vector2(110, 0) }.MakeNumericOnly();
         hpBlockBar.AddChild(_enemyHpBlockAmountSpin);
 
@@ -597,7 +655,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
         _enemyStatusNoticeLabel = new Label
         {
-            Text = "Note: Active combat enemies will be listed here during battle encounters.",
+            Text = "Enemies appear here during combat.",
             Modulate = new Color(0.7f, 0.75f, 0.85f, 0.8f),
             Visible = false
         };
@@ -612,7 +670,7 @@ public partial class ModSettingsDialog : CanvasLayer
         _enemyActiveStatusesGrid.AddThemeConstantOverride("v_separation", 8);
         activeBox.AddChild(_enemyActiveStatusesGrid);
 
-        vbox.AddChild(CreateSectionCard("Target Enemy Status Effects", activeBox, new Color(1f, 0.55f, 0.45f)));
+        vbox.AddChild(CreateSectionCard("Target Enemy", activeBox, new Color(1f, 0.55f, 0.45f)));
 
         var applyBox = new VBoxContainer();
         applyBox.AddThemeConstantOverride("separation", 8);
@@ -622,16 +680,16 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var searchInput = new LineEdit
         {
-            PlaceholderText = "Search status effects to inflict on enemy (e.g. 'Weak', 'Vulnerable', 'Poison', 'Frail')...",
+            PlaceholderText = "Search statuses...",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             ClearButtonEnabled = true
         };
         filterRow.AddChild(searchInput);
 
         var typeOption = new OptionButton { CustomMinimumSize = new Vector2(130, 0) };
-        typeOption.AddItem("All Types", 0);
-        typeOption.AddItem("Debuffs Only", 1);
-        typeOption.AddItem("Buffs Only", 2);
+        typeOption.AddItem("All", 0);
+        typeOption.AddItem("Debuffs", 1);
+        typeOption.AddItem("Buffs", 2);
         filterRow.AddChild(typeOption);
 
         var amountRow = new HBoxContainer();
@@ -716,7 +774,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
             var metaLbl = new Label
             {
-                Text = $"{power.Type} • {power.StackType}",
+                Text = power.Type.ToString(),
                 Modulate = new Color(0.6f, 0.65f, 0.72f, 0.8f),
                 ClipText = true,
                 MouseFilter = Control.MouseFilterEnum.Pass
@@ -728,7 +786,7 @@ public partial class ModSettingsDialog : CanvasLayer
             var applyBtn = new Button
             {
                 Text = " + ",
-                TooltipText = $"Apply '{power.DisplayName}' to target enemy",
+                TooltipText = $"Apply {power.DisplayName}",
                 CustomMinimumSize = new Vector2(34, 28)
             };
             string capturedId = power.TypeName;
@@ -800,7 +858,7 @@ public partial class ModSettingsDialog : CanvasLayer
         searchInput.TextChanged += _ => ApplyFilter();
         typeOption.ItemSelected += _ => ApplyFilter();
 
-        vbox.AddChild(CreateSectionCard("Apply Status Effects to Enemy", applyBox, new Color(1f, 0.45f, 0.45f)));
+        vbox.AddChild(CreateSectionCard("Apply Status", applyBox, new Color(1f, 0.45f, 0.45f)));
 
         return scroll;
     }
@@ -871,7 +929,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
                     var titleLbl = new FormattedTooltipLabel
                     {
-                        Text = $"{title} (Amount: {power.Amount})",
+                        Text = $"{title} ({power.Amount})",
                         Modulate = GameHelper.GetPowerTypeColor(power.Type),
                         ClipText = true,
                         CustomMinimumSize = new Vector2(90, 0),
@@ -904,7 +962,7 @@ public partial class ModSettingsDialog : CanvasLayer
                     };
                     hBox.AddChild(plusBtn);
 
-                    var removeBtn = new Button { Text = " X ", TooltipText = "Remove power", CustomMinimumSize = new Vector2(28, 26) };
+                    var removeBtn = new Button { Text = " X ", TooltipText = "Remove", CustomMinimumSize = new Vector2(28, 26) };
                     removeBtn.Pressed += () =>
                     {
                         if (player?.Creature != null)
@@ -922,7 +980,7 @@ public partial class ModSettingsDialog : CanvasLayer
             else
             {
                 var emptyCard = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-                var emptyLbl = new Label { Text = "[ No active buffs or debuffs on player ]", Modulate = new Color(0.55f, 0.6f, 0.7f) };
+                var emptyLbl = new Label { Text = "No active statuses.", Modulate = new Color(0.55f, 0.6f, 0.7f) };
                 emptyCard.AddChild(emptyLbl);
                 _playerActiveStatusesGrid.AddChild(emptyCard);
             }
@@ -951,7 +1009,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
             if (_enemyOptionButton.ItemCount == expectedItemCount)
             {
-                _enemyOptionButton.SetItemText(0, "All Active Enemies");
+                _enemyOptionButton.SetItemText(0, "All Enemies");
                 if (inCombat && enemies != null)
                 {
                     for (int e = 0; e < enemies.Count; e++)
@@ -961,14 +1019,14 @@ public partial class ModSettingsDialog : CanvasLayer
                         string cleanName = GameHelper.FormatPascalOrSnakeToWords(monsterName);
                         int hp = enemy != null ? (int)enemy.CurrentHp : 0;
                         int maxHp = enemy != null ? (int)enemy.MaxHp : 0;
-                        _enemyOptionButton.SetItemText(e + 1, $"Enemy #{e + 1}: {cleanName} (HP: {hp}/{maxHp})");
+                        _enemyOptionButton.SetItemText(e + 1, $"#{e + 1} {cleanName} ({hp}/{maxHp} HP)");
                     }
                 }
                 return;
             }
 
             _enemyOptionButton.Clear();
-            _enemyOptionButton.AddItem("All Active Enemies", 0);
+            _enemyOptionButton.AddItem("All Enemies", 0);
 
             if (inCombat && enemies != null)
             {
@@ -979,7 +1037,7 @@ public partial class ModSettingsDialog : CanvasLayer
                     string cleanName = GameHelper.FormatPascalOrSnakeToWords(monsterName);
                     int hp = enemy != null ? (int)enemy.CurrentHp : 0;
                     int maxHp = enemy != null ? (int)enemy.MaxHp : 0;
-                    _enemyOptionButton.AddItem($"Enemy #{e + 1}: {cleanName} (HP: {hp}/{maxHp})", e + 1);
+                    _enemyOptionButton.AddItem($"#{e + 1} {cleanName} ({hp}/{maxHp} HP)", e + 1);
                 }
             }
 
@@ -1016,7 +1074,7 @@ public partial class ModSettingsDialog : CanvasLayer
             if (!inCombat || enemies == null)
             {
                 var noCombatCard = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-                var noCombatLbl = new Label { Text = "[ Not in active battle — Enemy statuses appear during combat encounters ]", Modulate = new Color(0.55f, 0.6f, 0.7f) };
+                var noCombatLbl = new Label { Text = "Not in combat.", Modulate = new Color(0.55f, 0.6f, 0.7f) };
                 noCombatCard.AddChild(noCombatLbl);
                 _enemyActiveStatusesGrid.AddChild(noCombatCard);
                 return;
@@ -1104,7 +1162,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
                     var titleLbl = new FormattedTooltipLabel
                     {
-                        Text = $"{cleanName} • {title} (Amount: {power.Amount})",
+                        Text = $"{cleanName} • {title} ({power.Amount})",
                         Modulate = GameHelper.GetPowerTypeColor(power.Type),
                         ClipText = true,
                         CustomMinimumSize = new Vector2(90, 0),
@@ -1132,7 +1190,7 @@ public partial class ModSettingsDialog : CanvasLayer
                     };
                     hBox.AddChild(plusBtn);
 
-                    var removeBtn = new Button { Text = " X ", TooltipText = "Remove power from enemy", CustomMinimumSize = new Vector2(30, 28) };
+                    var removeBtn = new Button { Text = " X ", TooltipText = "Remove", CustomMinimumSize = new Vector2(30, 28) };
                     removeBtn.Pressed += () =>
                     {
                         StatusDirector.RemoveStatus(capturedEnemy, capturedPower);
@@ -1148,7 +1206,7 @@ public partial class ModSettingsDialog : CanvasLayer
             if (totalDisplayed == 0)
             {
                 var emptyCard = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-                var emptyLbl = new Label { Text = "[ No active buffs or debuffs on selected enemy target ]", Modulate = new Color(0.55f, 0.6f, 0.7f) };
+                var emptyLbl = new Label { Text = "No active statuses.", Modulate = new Color(0.55f, 0.6f, 0.7f) };
                 emptyCard.AddChild(emptyLbl);
                 _enemyActiveStatusesGrid.AddChild(emptyCard);
             }
