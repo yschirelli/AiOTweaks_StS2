@@ -186,10 +186,8 @@ public partial class ModSettingsDialog : CanvasLayer
             string q = query.Trim();
             foreach (var entry in _availableRelicEntries)
             {
-                bool matches = string.IsNullOrEmpty(q) || 
-                               entry.Id.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                               (entry.Label != null && entry.Label.Text.Contains(q, StringComparison.OrdinalIgnoreCase)) ||
-                               (entry.Label != null && entry.Label.TooltipText.Contains(q, StringComparison.OrdinalIgnoreCase));
+                bool matches = string.IsNullOrEmpty(q) ||
+                               entry.SearchText.Contains(q, StringComparison.OrdinalIgnoreCase);
                 entry.Container.Visible = matches;
             }
         };
@@ -243,6 +241,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private void RefreshRealTimeRelicTabs()
     {
+        _relicsRefreshPending = false;
         if (_dialogPanel == null || !_dialogPanel.Visible) return;
 
         var player = GameHelper.GetActivePlayer();
@@ -376,9 +375,10 @@ public partial class ModSettingsDialog : CanvasLayer
             ModLogger.Verbose("ModSettingsDialog", $"RefreshRealTimeRelicTabs: Rendered {playerRelics?.Count ?? 0} active player relics.");
         }
 
+        Dictionary<string, int>? relicCountMap = null;
         if (playerRelics != null)
         {
-            var relicCountMap = new System.Collections.Generic.Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            relicCountMap = new System.Collections.Generic.Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in playerRelics)
             {
                 if (r != null)
@@ -387,23 +387,27 @@ public partial class ModSettingsDialog : CanvasLayer
                     relicCountMap[tName] = relicCountMap.TryGetValue(tName, out int c) ? c + 1 : 1;
                 }
             }
+        }
 
-            foreach (var entry in _availableRelicEntries)
+        foreach (var entry in _availableRelicEntries)
+        {
+            if (entry.Label != null)
             {
-                if (entry.Label != null)
+                string baseTitle = !string.IsNullOrWhiteSpace(entry.DisplayName) ? entry.DisplayName : entry.Id;
+                string newText;
+                Color newModulate;
+                if (relicCountMap != null && relicCountMap.TryGetValue(entry.Id, out int count) && count > 0)
                 {
-                    string baseTitle = !string.IsNullOrWhiteSpace(entry.DisplayName) ? entry.DisplayName : entry.Id;
-                    if (relicCountMap.TryGetValue(entry.Id, out int count) && count > 0)
-                    {
-                        entry.Label.Text = $"{baseTitle} (x{count})";
-                        entry.Label.Modulate = new Color(0.8f, 1f, 0.6f);
-                    }
-                    else
-                    {
-                        entry.Label.Text = baseTitle;
-                        entry.Label.Modulate = entry.DefaultColor;
-                    }
+                    newText = $"{baseTitle} (x{count})";
+                    newModulate = new Color(0.8f, 1f, 0.6f);
                 }
+                else
+                {
+                    newText = baseTitle;
+                    newModulate = entry.DefaultColor;
+                }
+                if (entry.Label.Text != newText) entry.Label.Text = newText;
+                if (entry.Label.Modulate != newModulate) entry.Label.Modulate = newModulate;
             }
         }
     }

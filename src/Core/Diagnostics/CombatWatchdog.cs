@@ -14,6 +14,8 @@ public partial class CombatWatchdog : Node
 {
 #if DEBUG
     private double _stalledSeconds = 0;
+    private double _checkAccumulator = 0;
+    private const double CheckIntervalSeconds = 0.25;
     private const double StallThresholdSeconds = 15.0;
     private int _lastStateFingerprint = 0;
     private bool _hasReportedCurrentStall = false;
@@ -27,6 +29,11 @@ public partial class CombatWatchdog : Node
     public override void _Process(double delta)
     {
         base._Process(delta);
+
+        _checkAccumulator += delta;
+        if (_checkAccumulator < CheckIntervalSeconds) return;
+        double elapsed = _checkAccumulator;
+        _checkAccumulator = 0;
 
         if (!GameHelper.IsInCombat())
         {
@@ -44,7 +51,7 @@ public partial class CombatWatchdog : Node
             return;
         }
 
-        _stalledSeconds += delta;
+        _stalledSeconds += elapsed;
         if (_stalledSeconds >= StallThresholdSeconds && !_hasReportedCurrentStall)
         {
             _hasReportedCurrentStall = true;

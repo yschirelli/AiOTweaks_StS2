@@ -575,5 +575,119 @@ Run("TextFormatting: PascalCase and snake_case identifier formatting", () =>
     AssertEqual("", TextFormatting.FormatPascalOrSnakeToWords(""));
 });
 
+Run("PreRunTweaksConfig: resetting all modified fields restores IsCustomRun == false", () =>
+{
+    var t = new PreRunTweaksConfig
+    {
+        CustomSeed = "ABC123",
+        GoldRewardMultiplier = 2.0f,
+        ShopDiscountMultiplier = 0.5f,
+        CardRewardCount = 5,
+        StartingGoldBonus = 100,
+        StartingMaxHpBonus = 20,
+        MapRoomCount = 25,
+        PlayerDamageMultiplier = 2.0f,
+        PlayerDefendMultiplier = 2.0f,
+        MaxEnergy = 5,
+        EnemyHealthMultiplier = 2.0f,
+        EnemyDamageMultiplier = 2.0f,
+        EnemyDefendMultiplier = 2.0f,
+        AllowMultipleRelics = true,
+        PotionSlots = 5,
+        FreeMapNavigation = true,
+        OrbValueMultiplier = 2.0f,
+        BonusOrbPassiveTriggers = 2,
+        SummonAmountMultiplier = 2.0f,
+        BonusCardPlayCount = 1,
+        BonusXValue = 1,
+        RestSiteHealMultiplier = 2.0f,
+        CardUpgradeChanceMultiplier = 2.0f,
+        GuaranteedPotionDrops = true,
+        CardRewardPickCount = 3,
+        UnlimitedShopCardRemoval = true,
+        AutoRefillShop = true,
+        EndlessMode = new EndlessModeConfig { Enabled = true, EnemyScalingMultiplier = 3.0f },
+        MapNodeDistribution = new MapNodeDistributionConfig
+        {
+            EliteWeightMultiplier = 2.0f,
+            ShopWeightMultiplier = 2.0f,
+            EventWeightMultiplier = 2.0f,
+            RestSiteWeightMultiplier = 2.0f,
+            CombatWeightMultiplier = 2.0f,
+            TreasureRoomMultiplier = 2.0f
+        }
+    };
+    AssertEqual(true, t.IsCustomRun());
+
+    // Reset all fields to defaults
+    t.CustomSeed = "";
+    t.GoldRewardMultiplier = 1.0f;
+    t.ShopDiscountMultiplier = 1.0f;
+    t.CardRewardCount = 3;
+    t.StartingGoldBonus = 0;
+    t.StartingMaxHpBonus = 0;
+    t.MapRoomCount = 15;
+    t.PlayerDamageMultiplier = 1.0f;
+    t.PlayerDefendMultiplier = 1.0f;
+    t.MaxEnergy = 3;
+    t.EnemyHealthMultiplier = 1.0f;
+    t.EnemyDamageMultiplier = 1.0f;
+    t.EnemyDefendMultiplier = 1.0f;
+    t.AllowMultipleRelics = false;
+    t.PotionSlots = 3;
+    t.FreeMapNavigation = false;
+    t.OrbValueMultiplier = 1.0f;
+    t.BonusOrbPassiveTriggers = 0;
+    t.SummonAmountMultiplier = 1.0f;
+    t.BonusCardPlayCount = 0;
+    t.BonusXValue = 0;
+    t.RestSiteHealMultiplier = 1.0f;
+    t.CardUpgradeChanceMultiplier = 1.0f;
+    t.GuaranteedPotionDrops = false;
+    t.CardRewardPickCount = 1;
+    t.UnlimitedShopCardRemoval = false;
+    t.AutoRefillShop = false;
+    t.EndlessMode.Enabled = false;
+    t.EndlessMode.EnemyScalingMultiplier = 2.0f;
+    t.MapNodeDistribution.EliteWeightMultiplier = 1.0f;
+    t.MapNodeDistribution.ShopWeightMultiplier = 1.0f;
+    t.MapNodeDistribution.EventWeightMultiplier = 1.0f;
+    t.MapNodeDistribution.RestSiteWeightMultiplier = 1.0f;
+    t.MapNodeDistribution.CombatWeightMultiplier = 1.0f;
+    t.MapNodeDistribution.TreasureRoomMultiplier = 1.0f;
+
+    AssertEqual(false, t.IsCustomRun());
+    AssertEqual(false, t.IsMapTweakModified());
+});
+
+Run("PresetStore: handles duplicate-cased JSON keys and updates key casing on overwrite", () =>
+{
+    string tempDir = Path.Combine(Path.GetTempPath(), $"aiotweaks_case_test_{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tempDir);
+    try
+    {
+        string presetsPath = Path.Combine(tempDir, "presets.json");
+        File.WriteAllText(presetsPath, "{\"Farm\":{\"name\":\"Farm\",\"preRunTweaks\":{\"goldRewardMultiplier\":2.0}},\"farm\":{\"name\":\"farm\",\"preRunTweaks\":{\"goldRewardMultiplier\":3.0}}}");
+
+        var names = PresetStore.List(presetsPath);
+        AssertEqual(1, names.Count);
+
+        AssertEqual(true, PresetStore.Save(presetsPath, "FARM", new PreRunTweaksConfig { GoldRewardMultiplier = 4.0f }, new CombatSandboxConfig()));
+        var updatedNames = PresetStore.List(presetsPath);
+        AssertEqual(1, updatedNames.Count);
+        AssertEqual("FARM", updatedNames[0]);
+        var loaded = PresetStore.Get(presetsPath, "farm");
+        AssertTrue(loaded != null, "Expected case-insensitive lookup to find 'FARM'");
+        AssertEqual(4.0f, loaded!.PreRunTweaks.GoldRewardMultiplier);
+    }
+    finally
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+});
+
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

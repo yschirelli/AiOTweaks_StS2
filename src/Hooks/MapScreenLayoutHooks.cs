@@ -581,15 +581,28 @@ public static class MapScreenLayoutHooks
         private static readonly FieldInfo MapContainerField = AccessTools.Field(typeof(NMapScreen), "_mapContainer");
         private static readonly FieldInfo TargetDragPosField = AccessTools.Field(typeof(NMapScreen), "_targetDragPos");
         private static readonly FieldInfo IsDraggingField = AccessTools.Field(typeof(NMapScreen), "_isDragging");
+        private static readonly AccessTools.FieldRef<NMapScreen, Control>? MapContainerRef = TryCreateRef<Control>("_mapContainer");
+        private static readonly AccessTools.FieldRef<NMapScreen, Vector2>? TargetDragPosRef = TryCreateRef<Vector2>("_targetDragPos");
+        private static readonly AccessTools.FieldRef<NMapScreen, bool>? IsDraggingRef = TryCreateRef<bool>("_isDragging");
+
+        private static AccessTools.FieldRef<NMapScreen, T>? TryCreateRef<T>(string name)
+        {
+            try { return AccessTools.FieldRefAccess<NMapScreen, T>(name); }
+            catch { return null; }
+        }
 
         [HarmonyPrefix]
         public static bool Prefix(NMapScreen __instance, double delta)
         {
+            // Fast path: standard 15-floor maps don't need extended scroll bounds
+            if (_currentExtraOffsetY <= 0f) return true;
+
             try
             {
-                var mapContainer = (Control)MapContainerField.GetValue(__instance)!;
-                var targetDragPos = (Vector2)TargetDragPosField.GetValue(__instance)!;
-                bool isDragging = (bool)IsDraggingField.GetValue(__instance)!;
+                var mapContainer = MapContainerRef != null ? MapContainerRef(__instance) : (Control)MapContainerField.GetValue(__instance)!;
+                ref Vector2 targetDragPosRef = ref (TargetDragPosRef != null ? ref TargetDragPosRef(__instance) : ref System.Runtime.CompilerServices.Unsafe.NullRef<Vector2>());
+                var targetDragPos = TargetDragPosRef != null ? targetDragPosRef : (Vector2)TargetDragPosField.GetValue(__instance)!;
+                bool isDragging = IsDraggingRef != null ? IsDraggingRef(__instance) : (bool)IsDraggingField.GetValue(__instance)!;
 
                 float maxScrollTop = GetMaxScrollTop(__instance);
 
@@ -609,12 +622,14 @@ public static class MapScreenLayoutHooks
                     if (targetDragPos.Y < -600f)
                     {
                         targetDragPos = targetDragPos.Lerp(new Vector2(0f, -600f), (float)delta * 12f);
-                        TargetDragPosField.SetValue(__instance, targetDragPos);
+                        if (TargetDragPosRef != null) targetDragPosRef = targetDragPos;
+                        else TargetDragPosField.SetValue(__instance, targetDragPos);
                     }
                     else if (targetDragPos.Y > maxScrollTop)
                     {
                         targetDragPos = targetDragPos.Lerp(new Vector2(0f, maxScrollTop), (float)delta * 12f);
-                        TargetDragPosField.SetValue(__instance, targetDragPos);
+                        if (TargetDragPosRef != null) targetDragPosRef = targetDragPos;
+                        else TargetDragPosField.SetValue(__instance, targetDragPos);
                     }
                 }
 

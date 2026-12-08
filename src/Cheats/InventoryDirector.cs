@@ -19,7 +19,7 @@ public static class InventoryDirector
             if (player != null)
             {
                 int oldGold = player.Gold;
-                player.Gold = Math.Max(0, player.Gold + amount);
+                player.Gold = (int)Math.Clamp((long)player.Gold + amount, 0, int.MaxValue);
                 ModLogger.Verbose("InventoryDirector", $"Updated player.Gold: {oldGold} -> {player.Gold}");
                 ModLogger.Info($"Added {amount} Gold to player inventory (Total: {player.Gold}).");
                 return;
@@ -107,41 +107,16 @@ public static class InventoryDirector
                 ModLogger.Verbose("InventoryDirector", $"Damaging player creature ({creature.CurrentHp}/{creature.MaxHp}) by {amount} HP (InCombat={GameHelper.IsInCombat()})...");
                 if (GameHelper.IsInCombat())
                 {
-                    try
-                    {
-                        var choiceCtx = new MegaCrit.Sts2.Core.GameActions.Multiplayer.BlockingPlayerChoiceContext();
-                        var task = MegaCrit.Sts2.Core.Commands.CreatureCmd.Damage(
-                            choiceCtx, 
-                            creature, 
-                            (decimal)amount, 
-                            MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered, 
-                            creature);
-
-                        task.ContinueWith(t =>
-                        {
-                            if (t.IsFaulted && t.Exception != null)
-                            {
-                                ModLogger.Warn($"CreatureCmd.Damage async fault: {t.Exception.InnerException?.Message ?? t.Exception.Message}");
-                            }
-                        });
-                        ModLogger.Verbose("InventoryDirector", "Applied damage via CreatureCmd.Damage.");
-                    }
-                    catch (Exception ex)
-                    {
-                        ModLogger.Warn($"CreatureCmd.Damage direct exception: {ex.Message}");
-                        GameHelper.LoseHpInternal(creature, (decimal)amount);
-                        ModLogger.Verbose("InventoryDirector", "Applied damage fallback via creature.LoseHpInternal.");
-                    }
+                    MegaCrit.Sts2.Core.Helpers.TaskHelper.RunSafely(DamagePlayerAsync(creature, amount));
                 }
                 else
                 {
                     int newHp = Math.Max(1, creature.CurrentHp - amount);
                     creature.SetCurrentHpInternal(newHp);
                     ModLogger.Verbose("InventoryDirector", $"Out-of-combat HP adjusted to {newHp}.");
+                    GameHelper.RefreshHealthUi(creature);
+                    ModLogger.Info($"Damaged player for {amount} HP (Current: {creature.CurrentHp}/{creature.MaxHp}).");
                 }
-
-                GameHelper.RefreshHealthUi(creature);
-                ModLogger.Info($"Damaged player for {amount} HP (Current: {creature.CurrentHp}/{creature.MaxHp}).");
                 return;
             }
 
@@ -152,6 +127,28 @@ public static class InventoryDirector
         {
             ModLogger.Error($"Failed to damage player for {amount}", ex);
         }
+    }
+
+    private static async System.Threading.Tasks.Task DamagePlayerAsync(MegaCrit.Sts2.Core.Entities.Creatures.Creature creature, int amount)
+    {
+        try
+        {
+            var choiceCtx = new MegaCrit.Sts2.Core.GameActions.Multiplayer.BlockingPlayerChoiceContext();
+            await MegaCrit.Sts2.Core.Commands.CreatureCmd.Damage(
+                choiceCtx,
+                creature,
+                (decimal)amount,
+                MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered,
+                creature);
+            ModLogger.Verbose("InventoryDirector", "Applied damage via CreatureCmd.Damage.");
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Warn($"CreatureCmd.Damage failed: {ex.Message}; falling back to LoseHpInternal.");
+            GameHelper.LoseHpInternal(creature, (decimal)amount);
+        }
+        GameHelper.RefreshHealthUi(creature);
+        ModLogger.Info($"Damaged player for {amount} HP (Current: {creature.CurrentHp}/{creature.MaxHp}).");
     }
 
     public static void SetMaxHp(int amount)

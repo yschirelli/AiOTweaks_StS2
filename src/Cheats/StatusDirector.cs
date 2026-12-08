@@ -109,7 +109,7 @@ public static class StatusDirector
                 p != null && (
                     p.GetType().Name.Equals(powerId, StringComparison.OrdinalIgnoreCase) ||
                     p.Id.Entry.Equals(powerId, StringComparison.OrdinalIgnoreCase) ||
-                    p.Title.GetFormattedText().Equals(powerId, StringComparison.OrdinalIgnoreCase)));
+                    string.Equals(p.Title?.GetFormattedText(), powerId, StringComparison.OrdinalIgnoreCase)));
 
             if (match != null)
             {
@@ -225,17 +225,8 @@ public static class StatusDirector
         try
         {
             ModLogger.Verbose("StatusDirector", $"Clearing all status effects from {(target.IsPlayer ? "Player" : "Enemy")}...");
-            foreach (var p in GameHelper.GetCreatureActivePowers(target).ToList())
-            {
-                try
-                {
-                    TaskHelper.RunSafely(PowerCmd.Remove(p));
-                }
-                catch { }
-            }
-
-            ModLogger.Info($"Cleared all statuses from {(target.IsPlayer ? "Player" : "Enemy")}.");
-            OnStatusesChanged?.Invoke();
+            var powers = GameHelper.GetCreatureActivePowers(target).ToList();
+            TaskHelper.RunSafely(ClearAllPowersAsync(target, powers));
             return true;
         }
         catch (Exception ex)
@@ -243,6 +234,26 @@ public static class StatusDirector
             ModLogger.Error("Failed to clear all statuses", ex);
             return false;
         }
+    }
+
+    private static async Task ClearAllPowersAsync(Creature target, List<PowerModel> powers)
+    {
+        foreach (var p in powers)
+        {
+            if (p == null) continue;
+            try
+            {
+                await PowerCmd.Remove(p);
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Warn($"PowerCmd.Remove failed for '{p.GetType().Name}': {ex.Message}; fallback to target.RemovePowerInternal");
+                try { target.RemovePowerInternal(p); } catch { }
+            }
+        }
+
+        ModLogger.Info($"Cleared all statuses from {(target.IsPlayer ? "Player" : "Enemy")}.");
+        OnStatusesChanged?.Invoke();
     }
 
     /// <summary>

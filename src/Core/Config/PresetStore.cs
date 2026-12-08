@@ -68,7 +68,11 @@ public static class PresetStore
                 return false;
             }
 
-            presets = new Dictionary<string, TweakPreset>(loaded, StringComparer.OrdinalIgnoreCase);
+            presets = new Dictionary<string, TweakPreset>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in loaded)
+            {
+                presets[kv.Key] = kv.Value;
+            }
             return true;
         }
         catch (Exception ex)
@@ -159,6 +163,7 @@ public static class PresetStore
                 return false;
             }
 
+            presets.Remove(trimmed);
             presets[trimmed] = new TweakPreset
             {
                 Name = trimmed,

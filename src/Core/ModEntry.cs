@@ -22,7 +22,7 @@ public partial class ModEntry : Node
 {
     public const string ModId = "AIOTweaks";
     public const string ModName = "AIOTweaks";
-    public const string ModVersion = "1.4.0";
+    public const string ModVersion = "1.4.1";
 
 #if DEBUG
     public const string BuildConfiguration = "DEBUG";
@@ -313,17 +313,35 @@ public partial class ModEntry : Node
             catch { }
 
             ModLogger.Verbose("ModEntry", "Freeing UI overlay nodes...");
-            _debugConsoleOverlay?.QueueFree();
-            _modSettingsDialog?.QueueFree();
+            if (_debugConsoleOverlay != null && GodotObject.IsInstanceValid(_debugConsoleOverlay))
+            {
+                _debugConsoleOverlay.QueueFree();
+            }
+            _debugConsoleOverlay = null;
+
+            if (_modSettingsDialog != null && GodotObject.IsInstanceValid(_modSettingsDialog))
+            {
+                _modSettingsDialog.QueueFree();
+            }
+            _modSettingsDialog = null;
 
             ModLogger.Verbose("ModEntry", "Resetting runtime session state...");
             RuntimeStateManager.ResetEngineTimeScale();
             RuntimeStateManager.ResetSessionState();
             ModLogger.Debug($"{ModName} unloaded cleanly.");
+#if DEBUG
+            AIOTweaks.Core.Diagnostics.RunDiagnosticLogger.CloseRunSession("ModUnloaded");
+#endif
+            ModLogger.Flush();
         }
         catch (Exception ex)
         {
             ModLogger.Error($"Error during {ModName} unload.", ex);
+        }
+        finally
+        {
+            _initialized = false;
+            _instance = null;
         }
     }
 

@@ -303,9 +303,8 @@ public partial class ModSettingsDialog : CanvasLayer
 
             foreach (var entry in _availableCardEntries)
             {
-                bool matchesSearch = string.IsNullOrEmpty(q) || 
-                                     entry.Id.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                                     (entry.Label != null && entry.Label.TooltipText.Contains(q, StringComparison.OrdinalIgnoreCase));
+                bool matchesSearch = string.IsNullOrEmpty(q) ||
+                                     entry.SearchText.Contains(q, StringComparison.OrdinalIgnoreCase);
                 bool matchesPool = selectedPools.Count == 0 || (!string.IsNullOrEmpty(entry.PoolId) && selectedPools.Contains(entry.PoolId));
                 bool matchesType = selectedTypes.Count == 0 || selectedTypes.Contains(entry.CardType);
                 bool matchesRarity = selectedRarities.Count == 0 || selectedRarities.Contains(entry.CardRarity);
@@ -527,6 +526,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private void RefreshRealTimeCardTabs()
     {
+        _deckRefreshPending = false;
         if (_dialogPanel == null || !_dialogPanel.Visible) return;
         
         var deckCards = GameHelper.GetPlayerDeckCards();
@@ -590,19 +590,11 @@ public partial class ModSettingsDialog : CanvasLayer
                             displayText += handCount > 1 ? $" (H x{handCount})" : " (H)";
                         }
 
-                        entry.Label.Text = displayText;
-                        if (handCount > 0)
-                        {
-                            entry.Label.Modulate = new Color(0.4f, 1f, 0.9f);
-                        }
-                        else if (deckCount > 0)
-                        {
-                            entry.Label.Modulate = new Color(0.8f, 1f, 0.6f);
-                        }
-                        else
-                        {
-                            entry.Label.Modulate = entry.DefaultColor;
-                        }
+                        if (entry.Label.Text != displayText) entry.Label.Text = displayText;
+                        Color targetModulate = handCount > 0
+                            ? new Color(0.4f, 1f, 0.9f)
+                            : (deckCount > 0 ? new Color(0.8f, 1f, 0.6f) : entry.DefaultColor);
+                        if (entry.Label.Modulate != targetModulate) entry.Label.Modulate = targetModulate;
                     }
                 }
                 break;

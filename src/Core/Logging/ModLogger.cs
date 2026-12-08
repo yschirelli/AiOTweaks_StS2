@@ -40,7 +40,7 @@ public static class ModLogger
     private static readonly object _fileLock = new();
     private static string? _logFilePath;
     private static StreamWriter? _logWriter;
-    private static bool _fileLoggingInitialized = false;
+    private static volatile bool _fileLoggingInitialized = false;
 
     private static readonly object _lagLock = new();
     private static string? _lastRawMessage;
@@ -84,7 +84,7 @@ public static class ModLogger
     {
         get
         {
-            if (string.IsNullOrEmpty(_logFilePath))
+            if (FileLoggingEnabled && string.IsNullOrEmpty(_logFilePath))
             {
                 EnsureFileLoggingInitialized();
             }
@@ -270,15 +270,19 @@ public static class ModLogger
                         pendingRepeatLevel = _lastLogLevel;
                     }
 
+                    bool hadRepeat = _repeatCount > 1;
                     _lastRawMessage = message;
                     _lastLogLevel = level;
                     _repeatCount = 1;
 
-                    try
+                    if (hadRepeat)
                     {
-                        _quietTimer.Change(LagQuietPeriodMs, Timeout.Infinite);
+                        try
+                        {
+                            _quietTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                        }
+                        catch { }
                     }
-                    catch { }
 
                     string timestamp = now.ToString("HH:mm:ss.fff");
                     messageToEmit = $"{Tag} [{timestamp}] [{level.ToString().ToUpperInvariant()}] {message}";
@@ -455,7 +459,6 @@ public static class ModLogger
         lock (_fileLock)
         {
             if (_fileLoggingInitialized) return;
-            _fileLoggingInitialized = true;
 
             try
             {
@@ -487,6 +490,10 @@ public static class ModLogger
             {
                 GD.PushWarning($"{Tag} Failed to initialize debug log file: {ex.Message}");
             }
+            finally
+            {
+                _fileLoggingInitialized = true;
+            }
         }
     }
 
@@ -499,12 +506,9 @@ public static class ModLogger
                 EnsureFileLoggingInitialized();
             }
 
-            if (_logWriter != null)
+            lock (_fileLock)
             {
-                lock (_fileLock)
-                {
-                    _logWriter.WriteLine(line);
-                }
+                _logWriter?.WriteLine(line);
             }
         }
         catch

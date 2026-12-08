@@ -134,6 +134,8 @@ public partial class ModSettingsDialog : CanvasLayer
     private Label? _mapRoomWarningLabel;
     private Button? _preRunResetBtn;
     private Button? _weightsResetBtn;
+    private Button? _randomSeedBtn;
+    private Button? _clearSeedBtn;
     private CheckBox? _forceNeowCheck;
     private bool _isLoadingSettings = false;
     private Label? _tweaksRunLockNoticeLabel;
@@ -216,6 +218,10 @@ public partial class ModSettingsDialog : CanvasLayer
     private SpinBox? _maxHpAmountSpin;
     private Label? _eventOverrideLabel;
     private bool _isUiBuilt = false;
+    private bool _deckRefreshPending = false;
+    private bool _relicsRefreshPending = false;
+    private bool _potionsRefreshPending = false;
+    private bool _statusesRefreshPending = false;
 
     public override void _Ready()
     {
@@ -255,24 +261,27 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private void OnDeckModified()
     {
-        if (_dialogPanel != null && _dialogPanel.Visible && _tabs?.CurrentTab == 1)
+        if (!_deckRefreshPending && _dialogPanel != null && _dialogPanel.Visible && _tabs?.CurrentTab == 1)
         {
+            _deckRefreshPending = true;
             CallDeferred(nameof(RefreshRealTimeCardTabs));
         }
     }
 
     private void OnRelicsModified()
     {
-        if (_dialogPanel != null && _dialogPanel.Visible && _tabs?.CurrentTab == 0)
+        if (!_relicsRefreshPending && _dialogPanel != null && _dialogPanel.Visible && _tabs?.CurrentTab == 0)
         {
+            _relicsRefreshPending = true;
             CallDeferred(nameof(RefreshRealTimeRelicTabs));
         }
     }
 
     private void OnPotionsModified()
     {
-        if (_dialogPanel != null && _dialogPanel.Visible && _tabs?.CurrentTab == 2)
+        if (!_potionsRefreshPending && _dialogPanel != null && _dialogPanel.Visible && _tabs?.CurrentTab == 2)
         {
+            _potionsRefreshPending = true;
             CallDeferred(nameof(RefreshRealTimePotionTabs));
         }
     }
@@ -292,16 +301,18 @@ public partial class ModSettingsDialog : CanvasLayer
         {
             _potionSlotsPreRunSpin.SetValueNoSignal(slots);
         }
-        if (_dialogPanel != null && _dialogPanel.Visible && _tabs?.CurrentTab == 2)
+        if (!_potionsRefreshPending && _dialogPanel != null && _dialogPanel.Visible && _tabs?.CurrentTab == 2)
         {
+            _potionsRefreshPending = true;
             CallDeferred(nameof(RefreshRealTimePotionTabs));
         }
     }
 
     private void OnStatusesModified()
     {
-        if (_dialogPanel != null && _dialogPanel.Visible && _tabs?.CurrentTab == 4)
+        if (!_statusesRefreshPending && _dialogPanel != null && _dialogPanel.Visible && _tabs?.CurrentTab == 4)
         {
+            _statusesRefreshPending = true;
             CallDeferred(nameof(RefreshRealTimeStatusTabs));
         }
     }
@@ -427,6 +438,10 @@ public partial class ModSettingsDialog : CanvasLayer
                 : GeneralConfig.DefaultGuiOverlayHotkey;
             if (GameHelper.IsKeyMatch(keyEvent, guiKey))
             {
+                if (!isDialogOpen && (!(ConfigManager.Current?.General?.Enabled ?? true) || Overlay.DebugConsole.IsConsoleVisible))
+                {
+                    return;
+                }
                 ToggleDialog();
                 GetViewport().SetInputAsHandled();
                 return;
@@ -975,6 +990,10 @@ public partial class ModSettingsDialog : CanvasLayer
                 CancelHotkeyAssignment();
             }
 
+            var preResetSnap = RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks ?? ConfigManager.Current.PreRunTweaks;
+            bool hadCustomEnergy = preResetSnap.MaxEnergy != 3;
+            bool hadCustomPotions = preResetSnap.PotionSlots != 3;
+
             ResetPreRunSection(finalize: false);
             ResetMapWeightsSection(finalize: false);
             ResetEnemyScalingSection(finalize: false);
@@ -1000,8 +1019,13 @@ public partial class ModSettingsDialog : CanvasLayer
             ConfigManager.Current.CombatSandbox.BonusDrawPerTurn = 0;
 
             RuntimeStateManager.ResetSessionState();
-            GameHelper.SetPlayerMaxPotionSlots(3);
             SyncLiveTweaksToActiveSnapshot(ConfigManager.Current.PreRunTweaks);
+
+            if (hadCustomPotions) GameHelper.SetPlayerMaxPotionSlots(3);
+            if (hadCustomEnergy) GameHelper.SetPlayerMaxEnergy(3);
+            GameHelper.RescaleActiveMonstersHp();
+            GameHelper.RefreshCombatIntents();
+            GameHelper.RefreshAllVisibleCards();
 
             LoadSettingsValues();
             ConfigManager.SaveConfig();
@@ -1183,10 +1207,10 @@ public partial class ModSettingsDialog : CanvasLayer
         Callable.From(() => SnapUnderline(tabContainer.CurrentTab)).CallDeferred();
     }
 
-    private void MarkTweaksModified()
+    private void MarkTweaksModified(bool persistToDisk = true)
     {
         if (_isLoadingSettings) return;
-        SaveSettingsValues();
+        SaveSettingsValues(persistToDisk);
     }
 
     private static PanelContainer CreateSectionCard(
@@ -1621,16 +1645,23 @@ public partial class ModSettingsDialog : CanvasLayer
 
             if (ConfigManager.LoadPreset(selected))
             {
+                int prevEnergy = RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks?.MaxEnergy ?? 3;
                 bool freeNav = ConfigManager.Current.PreRunTweaks.FreeMapNavigation;
                 RunTweaksSaveManager.SetFreeMapNavigation(freeNav);
                 if (freeNav) GameHelper.EnsureCustomRunMode();
                 FreeMapNavigationHooks.RefreshMapNavigationState(freeNav);
+
+                // Sync ActiveSnapshot BEFORE LoadSettingsValues() so live sliders don't read stale snapshot state
+                SyncLiveTweaksToActiveSnapshot(ConfigManager.Current.PreRunTweaks);
                 LoadSettingsValues();
                 RefreshPresetsDropdown(selected);
-                SyncLiveTweaksToActiveSnapshot(ConfigManager.Current.PreRunTweaks);
                 try
                 {
-                    GameHelper.SetPlayerMaxEnergy(ConfigManager.Current.PreRunTweaks.MaxEnergy);
+                    int newEnergy = ConfigManager.Current.PreRunTweaks.MaxEnergy;
+                    if (newEnergy != prevEnergy || newEnergy != 3)
+                    {
+                        GameHelper.SetPlayerMaxEnergy(newEnergy);
+                    }
                     GameHelper.RescaleActiveMonstersHp();
                     GameHelper.RefreshCombatIntents();
                     GameHelper.RefreshAllVisibleCards();
@@ -1805,10 +1836,12 @@ public partial class ModSettingsDialog : CanvasLayer
         mapRoomRow.AddChild(_mapRoomWarningLabel);
         preRunBox.AddChild(mapRoomRow);
 
-        _goldSlider = AddSliderControl(preRunBox, "Gold Drops:", 0.1f, 5.0f, 0.1f, 1.0f);
-        _goldSlider.ValueChanged += _ => MarkTweaksModified();
-        _shopDiscountSlider = AddSliderControl(preRunBox, "Shop Discount:", 0.1f, 2.0f, 0.05f, 1.0f);
-        _shopDiscountSlider.ValueChanged += _ => MarkTweaksModified();
+        _goldSlider = AddSliderControl(preRunBox, "Gold Drops:", 0.1, 5.0, 0.1, 1.0);
+        _goldSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _goldSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
+        _shopDiscountSlider = AddSliderControl(preRunBox, "Shop Discount:", 0.1, 2.0, 0.05, 1.0);
+        _shopDiscountSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _shopDiscountSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
 
         var cardRewardRow = new HBoxContainer();
         cardRewardRow.AddChild(new Label { Text = "Card Choices: ", CustomMinimumSize = new Vector2(230, 0) });
@@ -1884,13 +1917,14 @@ public partial class ModSettingsDialog : CanvasLayer
                 _customSeedInput.Text = upper;
                 _customSeedInput.CaretColumn = upper.Length;
             }
-            MarkTweaksModified();
+            MarkTweaksModified(persistToDisk: false);
             UpdateSeedStatusLabel();
         };
+        _customSeedInput.TextSubmitted += _ => SaveSettingsValues(persistToDisk: true);
         seedRow.AddChild(_customSeedInput);
 
-        var randomSeedBtn = new Button { Text = " Randomize " };
-        randomSeedBtn.Pressed += () =>
+        _randomSeedBtn = new Button { Text = " Randomize " };
+        _randomSeedBtn.Pressed += () =>
         {
             string rand = MegaCrit.Sts2.Core.Helpers.SeedHelper.GetRandomSeed();
             if (_customSeedInput != null)
@@ -1900,10 +1934,10 @@ public partial class ModSettingsDialog : CanvasLayer
             MarkTweaksModified();
             UpdateSeedStatusLabel();
         };
-        seedRow.AddChild(randomSeedBtn);
+        seedRow.AddChild(_randomSeedBtn);
 
-        var clearSeedBtn = new Button { Text = " Clear " };
-        clearSeedBtn.Pressed += () =>
+        _clearSeedBtn = new Button { Text = " Clear " };
+        _clearSeedBtn.Pressed += () =>
         {
             if (_customSeedInput != null)
             {
@@ -1912,7 +1946,7 @@ public partial class ModSettingsDialog : CanvasLayer
             MarkTweaksModified();
             UpdateSeedStatusLabel();
         };
-        seedRow.AddChild(clearSeedBtn);
+        seedRow.AddChild(_clearSeedBtn);
         preRunBox.AddChild(seedRow);
 
         _seedStatusLabel = new Label
@@ -2038,18 +2072,24 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         weightsBox.AddChild(fairNote);
 
-        _eliteSlider = AddSliderControl(weightsBox, "Elites:", 0.0f, 5.0f, 0.1f, 1.0f);
-        _eliteSlider.ValueChanged += _ => MarkTweaksModified();
-        _shopSlider = AddSliderControl(weightsBox, "Shops:", 0.0f, 5.0f, 0.1f, 1.0f);
-        _shopSlider.ValueChanged += _ => MarkTweaksModified();
-        _eventSlider = AddSliderControl(weightsBox, "Events:", 0.0f, 5.0f, 0.1f, 1.0f);
-        _eventSlider.ValueChanged += _ => MarkTweaksModified();
-        _restSlider = AddSliderControl(weightsBox, "Rest Sites:", 0.0f, 5.0f, 0.1f, 1.0f);
-        _restSlider.ValueChanged += _ => MarkTweaksModified();
-        _combatSlider = AddSliderControl(weightsBox, "Combats:", 0.0f, 5.0f, 0.1f, 1.0f);
-        _combatSlider.ValueChanged += _ => MarkTweaksModified();
-        _treasureSlider = AddSliderControl(weightsBox, "Treasure:", 0.0f, 5.0f, 0.1f, 1.0f);
-        _treasureSlider.ValueChanged += _ => MarkTweaksModified();
+        _eliteSlider = AddSliderControl(weightsBox, "Elites:", 0.0, 5.0, 0.1, 1.0);
+        _eliteSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _eliteSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
+        _shopSlider = AddSliderControl(weightsBox, "Shops:", 0.0, 5.0, 0.1, 1.0);
+        _shopSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _shopSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
+        _eventSlider = AddSliderControl(weightsBox, "Events:", 0.0, 5.0, 0.1, 1.0);
+        _eventSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _eventSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
+        _restSlider = AddSliderControl(weightsBox, "Rest Sites:", 0.0, 5.0, 0.1, 1.0);
+        _restSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _restSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
+        _combatSlider = AddSliderControl(weightsBox, "Combats:", 0.0, 5.0, 0.1, 1.0);
+        _combatSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _combatSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
+        _treasureSlider = AddSliderControl(weightsBox, "Treasure:", 0.0, 5.0, 0.1, 1.0);
+        _treasureSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _treasureSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
 
         rightCol.AddChild(CreateSectionCard(
             "Map Node Weights",
@@ -2062,50 +2102,32 @@ public partial class ModSettingsDialog : CanvasLayer
         var enemyBox = new VBoxContainer();
         enemyBox.AddThemeConstantOverride("separation", 8);
 
-        _enemyHpSlider = AddSliderControl(enemyBox, "Enemy HP:", 0.1f, 10.0f, 0.1f, 1.0f);
+        _enemyHpSlider = AddSliderControl(enemyBox, "Enemy HP:", 0.1, 10.0, 0.1, 1.0);
         _enemyHpSlider.ValueChanged += val =>
         {
             if (_isLoadingSettings) return;
-            MarkTweaksModified();
-            ConfigManager.Current.PreRunTweaks.EnemyHealthMultiplier = (float)val;
-            var snap = RunTweaksSaveManager.ActiveSnapshot;
-            if (snap?.PreRunTweaks != null)
-            {
-                snap.PreRunTweaks.EnemyHealthMultiplier = (float)val;
-            }
+            MarkTweaksModified(persistToDisk: false);
             GameHelper.RescaleActiveMonstersHp();
         };
-        _enemyHpSlider.DragEnded += changed => { if (changed) RunTweaksSaveManager.SaveActiveSnapshot(); };
+        _enemyHpSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
 
-        _enemyDmgSlider = AddSliderControl(enemyBox, "Enemy Damage:", 0.0f, 10.0f, 0.1f, 1.0f);
+        _enemyDmgSlider = AddSliderControl(enemyBox, "Enemy Damage:", 0.0, 10.0, 0.1, 1.0);
         _enemyDmgSlider.ValueChanged += val =>
         {
             if (_isLoadingSettings) return;
-            MarkTweaksModified();
-            ConfigManager.Current.PreRunTweaks.EnemyDamageMultiplier = (float)val;
-            var snap = RunTweaksSaveManager.ActiveSnapshot;
-            if (snap?.PreRunTweaks != null)
-            {
-                snap.PreRunTweaks.EnemyDamageMultiplier = (float)val;
-            }
+            MarkTweaksModified(persistToDisk: false);
             GameHelper.RefreshCombatIntents();
         };
-        _enemyDmgSlider.DragEnded += changed => { if (changed) RunTweaksSaveManager.SaveActiveSnapshot(); };
+        _enemyDmgSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
 
-        _enemyDefSlider = AddSliderControl(enemyBox, "Enemy Block:", 0.0f, 10.0f, 0.1f, 1.0f);
+        _enemyDefSlider = AddSliderControl(enemyBox, "Enemy Block:", 0.0, 10.0, 0.1, 1.0);
         _enemyDefSlider.ValueChanged += val =>
         {
             if (_isLoadingSettings) return;
-            MarkTweaksModified();
-            ConfigManager.Current.PreRunTweaks.EnemyDefendMultiplier = (float)val;
-            var snap = RunTweaksSaveManager.ActiveSnapshot;
-            if (snap?.PreRunTweaks != null)
-            {
-                snap.PreRunTweaks.EnemyDefendMultiplier = (float)val;
-            }
+            MarkTweaksModified(persistToDisk: false);
             GameHelper.RefreshCombatIntents();
         };
-        _enemyDefSlider.DragEnded += changed => { if (changed) RunTweaksSaveManager.SaveActiveSnapshot(); };
+        _enemyDefSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
 
         rightCol.AddChild(CreateSectionCard(
             "Enemy Scaling",
@@ -2117,35 +2139,13 @@ public partial class ModSettingsDialog : CanvasLayer
         var playerScalingBox = new VBoxContainer();
         playerScalingBox.AddThemeConstantOverride("separation", 8);
 
-        _playerDmgSlider = AddSliderControl(playerScalingBox, "Player Damage:", 0.0f, 10.0f, 0.1f, 1.0f);
-        _playerDmgSlider.ValueChanged += val =>
-        {
-            if (_isLoadingSettings) return;
-            MarkTweaksModified();
-            ConfigManager.Current.PreRunTweaks.PlayerDamageMultiplier = (float)val;
-            var snap = RunTweaksSaveManager.ActiveSnapshot;
-            if (snap?.PreRunTweaks != null)
-            {
-                snap.PreRunTweaks.PlayerDamageMultiplier = (float)val;
-            }
-            GameHelper.RefreshAllVisibleCards();
-        };
-        _playerDmgSlider.DragEnded += changed => { if (changed) RunTweaksSaveManager.SaveActiveSnapshot(); };
+        _playerDmgSlider = AddSliderControl(playerScalingBox, "Player Damage:", 0.0, 10.0, 0.1, 1.0);
+        _playerDmgSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _playerDmgSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
 
-        _playerDefSlider = AddSliderControl(playerScalingBox, "Player Block:", 0.0f, 10.0f, 0.1f, 1.0f);
-        _playerDefSlider.ValueChanged += val =>
-        {
-            if (_isLoadingSettings) return;
-            MarkTweaksModified();
-            ConfigManager.Current.PreRunTweaks.PlayerDefendMultiplier = (float)val;
-            var snap = RunTweaksSaveManager.ActiveSnapshot;
-            if (snap?.PreRunTweaks != null)
-            {
-                snap.PreRunTweaks.PlayerDefendMultiplier = (float)val;
-            }
-            GameHelper.RefreshAllVisibleCards();
-        };
-        _playerDefSlider.DragEnded += changed => { if (changed) RunTweaksSaveManager.SaveActiveSnapshot(); };
+        _playerDefSlider = AddSliderControl(playerScalingBox, "Player Block:", 0.0, 10.0, 0.1, 1.0);
+        _playerDefSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _playerDefSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
 
         var maxEnergyRow = new HBoxContainer();
         maxEnergyRow.AddChild(new Label { Text = "Max Energy: ", CustomMinimumSize = new Vector2(230, 0) });
@@ -2160,17 +2160,19 @@ public partial class ModSettingsDialog : CanvasLayer
         maxEnergyRow.AddChild(_maxEnergySpin);
         playerScalingBox.AddChild(maxEnergyRow);
 
-        _gameSpeedSlider = AddSliderControl(playerScalingBox, "Game Speed:", 0.5f, 4.0f, 0.25f, 1.0f);
+        _gameSpeedSlider = AddSliderControl(playerScalingBox, "Game Speed:", 0.5, 4.0, 0.25, 1.0);
         _gameSpeedSlider.TooltipText = "Game speed scale (0.5x–4.0x).";
         _gameSpeedSlider.ValueChanged += val =>
         {
             if (_isLoadingSettings) return;
-            RuntimeStateManager.SetGameSpeed((float)val);
-            MarkTweaksModified();
+            RuntimeStateManager.SetGameSpeed((float)Math.Round(val, 4));
+            MarkTweaksModified(persistToDisk: false);
         };
+        _gameSpeedSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
 
-        _orbValueSlider = AddSliderControl(playerScalingBox, "Orb Value:", 0.0f, 10.0f, 0.1f, 1.0f);
-        _orbValueSlider.ValueChanged += _ => MarkTweaksModified();
+        _orbValueSlider = AddSliderControl(playerScalingBox, "Orb Value:", 0.0, 10.0, 0.1, 1.0);
+        _orbValueSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _orbValueSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
 
         var bonusOrbRow = new HBoxContainer();
         bonusOrbRow.AddChild(new Label { Text = "Extra Orb Passives: ", CustomMinimumSize = new Vector2(230, 0) });
@@ -2179,8 +2181,9 @@ public partial class ModSettingsDialog : CanvasLayer
         bonusOrbRow.AddChild(_bonusOrbPassiveSpin);
         playerScalingBox.AddChild(bonusOrbRow);
 
-        _summonAmountSlider = AddSliderControl(playerScalingBox, "Summon Amount:", 0.0f, 10.0f, 0.1f, 1.0f);
-        _summonAmountSlider.ValueChanged += _ => MarkTweaksModified();
+        _summonAmountSlider = AddSliderControl(playerScalingBox, "Summon Amount:", 0.0, 10.0, 0.1, 1.0);
+        _summonAmountSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _summonAmountSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
 
         var bonusCardPlayRow = new HBoxContainer();
         bonusCardPlayRow.AddChild(new Label { Text = "Extra Card Plays: ", CustomMinimumSize = new Vector2(230, 0) });
@@ -2206,11 +2209,13 @@ public partial class ModSettingsDialog : CanvasLayer
         var economyBox = new VBoxContainer();
         economyBox.AddThemeConstantOverride("separation", 8);
 
-        _restHealSlider = AddSliderControl(economyBox, "Rest Heal:", 0.25f, 5.0f, 0.25f, 1.0f);
-        _restHealSlider.ValueChanged += _ => MarkTweaksModified();
+        _restHealSlider = AddSliderControl(economyBox, "Rest Heal:", 0.25, 5.0, 0.25, 1.0);
+        _restHealSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _restHealSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
 
-        _cardUpgradeChanceSlider = AddSliderControl(economyBox, "Card Upgrade Odds:", 0.0f, 10.0f, 0.1f, 1.0f);
-        _cardUpgradeChanceSlider.ValueChanged += _ => MarkTweaksModified();
+        _cardUpgradeChanceSlider = AddSliderControl(economyBox, "Card Upgrade Odds:", 0.0, 10.0, 0.1, 1.0);
+        _cardUpgradeChanceSlider.ValueChanged += _ => MarkTweaksModified(persistToDisk: false);
+        _cardUpgradeChanceSlider.DragEnded += changed => { if (changed) SaveSettingsValues(persistToDisk: true); };
 
         var rewardPickRow = new HBoxContainer();
         rewardPickRow.AddChild(new Label { Text = "Card Reward Picks: ", CustomMinimumSize = new Vector2(230, 0) });
@@ -2272,11 +2277,9 @@ public partial class ModSettingsDialog : CanvasLayer
     private void ResetEndlessSection(bool finalize = true)
     {
         var tweaks = ConfigManager.Current.PreRunTweaks;
-        if (tweaks.EndlessMode != null)
-        {
-            tweaks.EndlessMode.Enabled = false;
-            tweaks.EndlessMode.EnemyScalingMultiplier = 2.0f;
-        }
+        tweaks.EndlessMode ??= new EndlessModeConfig();
+        tweaks.EndlessMode.Enabled = false;
+        tweaks.EndlessMode.EnemyScalingMultiplier = 2.0f;
         tweaks.FreeMapNavigation = false;
         RunTweaksSaveManager.SetFreeMapNavigation(false);
         FreeMapNavigationHooks.RefreshMapNavigationState(false);
@@ -2285,7 +2288,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private void ResetMapWeightsSection(bool finalize = true)
     {
-        var dist = ConfigManager.Current.PreRunTweaks.MapNodeDistribution;
+        var dist = ConfigManager.Current.PreRunTweaks.MapNodeDistribution ??= new MapNodeDistributionConfig();
         dist.EliteWeightMultiplier = 1.0f;
         dist.ShopWeightMultiplier = 1.0f;
         dist.EventWeightMultiplier = 1.0f;
@@ -2301,14 +2304,21 @@ public partial class ModSettingsDialog : CanvasLayer
         tweaks.EnemyHealthMultiplier = 1.0f;
         tweaks.EnemyDamageMultiplier = 1.0f;
         tweaks.EnemyDefendMultiplier = 1.0f;
-        GameHelper.RescaleActiveMonstersHp();
-        GameHelper.RefreshCombatIntents();
-        if (finalize) FinalizeSectionReset(syncSnapshot: true, "Reset Enemy Multipliers & Scaling to 1.0x defaults.");
+        if (finalize)
+        {
+            SyncLiveTweaksToActiveSnapshot(tweaks);
+            GameHelper.RescaleActiveMonstersHp();
+            GameHelper.RefreshCombatIntents();
+            LoadSettingsValues();
+            ConfigManager.SaveConfig();
+            ModLogger.Info("Reset Enemy Multipliers & Scaling to 1.0x defaults.");
+        }
     }
 
     private void ResetPlayerScalingSection(bool finalize = true)
     {
         var tweaks = ConfigManager.Current.PreRunTweaks;
+        int prevEnergy = RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks?.MaxEnergy ?? tweaks.MaxEnergy;
         tweaks.PlayerDamageMultiplier = 1.0f;
         tweaks.PlayerDefendMultiplier = 1.0f;
         tweaks.MaxEnergy = 3;
@@ -2319,9 +2329,15 @@ public partial class ModSettingsDialog : CanvasLayer
         tweaks.BonusCardPlayCount = 0;
         tweaks.BonusXValue = 0;
         RuntimeStateManager.SetGameSpeed(1.0f);
-        GameHelper.SetPlayerMaxEnergy(3);
-        GameHelper.RefreshAllVisibleCards();
-        if (finalize) FinalizeSectionReset(syncSnapshot: true, "Reset Player & Combat Scaling to defaults.");
+        if (finalize)
+        {
+            SyncLiveTweaksToActiveSnapshot(tweaks);
+            if (prevEnergy != 3) GameHelper.SetPlayerMaxEnergy(3);
+            GameHelper.RefreshAllVisibleCards();
+            LoadSettingsValues();
+            ConfigManager.SaveConfig();
+            ModLogger.Info("Reset Player & Combat Scaling to defaults.");
+        }
     }
 
     private void ResetRestRewardsShopSection(bool finalize = true)
@@ -2358,6 +2374,10 @@ public partial class ModSettingsDialog : CanvasLayer
         if (_potionSlotsPreRunSpin != null) _potionSlotsPreRunSpin.Editable = allowPreRunEdits;
         if (_allowMultipleRelicsCheck != null) _allowMultipleRelicsCheck.Disabled = !allowPreRunEdits;
         if (_forceNeowCheck != null) _forceNeowCheck.Disabled = !allowPreRunEdits;
+        if (_customSeedInput != null) _customSeedInput.Editable = allowPreRunEdits;
+        if (_randomSeedBtn != null) _randomSeedBtn.Disabled = !allowPreRunEdits;
+        if (_clearSeedBtn != null) _clearSeedBtn.Disabled = !allowPreRunEdits;
+        if (_bypassTutorialCheck != null) _bypassTutorialCheck.Disabled = !allowPreRunEdits;
         if (_eliteSlider != null) _eliteSlider.Editable = allowPreRunEdits;
         if (_shopSlider != null) _shopSlider.Editable = allowPreRunEdits;
         if (_eventSlider != null) _eventSlider.Editable = allowPreRunEdits;
@@ -2381,6 +2401,7 @@ public partial class ModSettingsDialog : CanvasLayer
         public string PoolId { get; }
         public MegaCrit.Sts2.Core.Entities.Cards.CardType CardType { get; }
         public MegaCrit.Sts2.Core.Entities.Cards.CardRarity CardRarity { get; }
+        public string SearchText { get; }
 
         public ItemEntry(
             string id, 
@@ -2403,6 +2424,7 @@ public partial class ModSettingsDialog : CanvasLayer
             PoolId = poolId;
             CardType = type;
             CardRarity = cardRarity;
+            SearchText = $"{id}\n{displayName}\n{description}\n{label?.Text}\n{label?.TooltipText}";
         }
 
         public ItemEntry(
@@ -2423,10 +2445,13 @@ public partial class ModSettingsDialog : CanvasLayer
             CardRarity = rarity;
             Rarity = rarity.ToString();
             Description = "";
+            SearchText = $"{id}\n{DisplayName}\n{label?.TooltipText}";
         }
     }
 
-    private static HSlider AddSliderControl(Control parent, string labelText, float min, float max, float step, float def)
+    private static double CleanSliderValue(float v) => Math.Round(v, 4);
+
+    private static HSlider AddSliderControl(Control parent, string labelText, double min, double max, double step, double def)
     {
         var row = new HBoxContainer();
         row.AddChild(new Label { Text = labelText, CustomMinimumSize = new Vector2(230, 0) });
@@ -2437,6 +2462,7 @@ public partial class ModSettingsDialog : CanvasLayer
             MaxValue = max,
             Step = step,
             Value = def,
+            Scrollable = false,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             CustomMinimumSize = new Vector2(160, 0)
         };
@@ -2544,8 +2570,8 @@ public partial class ModSettingsDialog : CanvasLayer
                 _mapRoomWarningLabel.Visible = tweaks.MapRoomCount > 30;
             }
         }
-        if (_goldSlider != null) _goldSlider.Value = tweaks.GoldRewardMultiplier;
-        if (_shopDiscountSlider != null) _shopDiscountSlider.Value = tweaks.ShopDiscountMultiplier;
+        if (_goldSlider != null) _goldSlider.Value = CleanSliderValue(tweaks.GoldRewardMultiplier);
+        if (_shopDiscountSlider != null) _shopDiscountSlider.Value = CleanSliderValue(tweaks.ShopDiscountMultiplier);
         if (_cardRewardSpin != null) _cardRewardSpin.Value = tweaks.CardRewardCount;
         if (_bonusGoldSpin != null) _bonusGoldSpin.Value = tweaks.StartingGoldBonus;
         if (_bonusHpSpin != null) _bonusHpSpin.Value = tweaks.StartingMaxHpBonus;
@@ -2559,29 +2585,29 @@ public partial class ModSettingsDialog : CanvasLayer
         UpdateSeedStatusLabel();
         UpdateActiveRunSeedDisplay();
 
-        if (_eliteSlider != null) _eliteSlider.Value = tweaks.MapNodeDistribution.EliteWeightMultiplier;
-        if (_shopSlider != null) _shopSlider.Value = tweaks.MapNodeDistribution.ShopWeightMultiplier;
-        if (_eventSlider != null) _eventSlider.Value = tweaks.MapNodeDistribution.EventWeightMultiplier;
-        if (_restSlider != null) _restSlider.Value = tweaks.MapNodeDistribution.RestSiteWeightMultiplier;
-        if (_combatSlider != null) _combatSlider.Value = tweaks.MapNodeDistribution.CombatWeightMultiplier;
-        if (_treasureSlider != null) _treasureSlider.Value = tweaks.MapNodeDistribution.TreasureRoomMultiplier;
+        if (_eliteSlider != null) _eliteSlider.Value = CleanSliderValue(tweaks.MapNodeDistribution.EliteWeightMultiplier);
+        if (_shopSlider != null) _shopSlider.Value = CleanSliderValue(tweaks.MapNodeDistribution.ShopWeightMultiplier);
+        if (_eventSlider != null) _eventSlider.Value = CleanSliderValue(tweaks.MapNodeDistribution.EventWeightMultiplier);
+        if (_restSlider != null) _restSlider.Value = CleanSliderValue(tweaks.MapNodeDistribution.RestSiteWeightMultiplier);
+        if (_combatSlider != null) _combatSlider.Value = CleanSliderValue(tweaks.MapNodeDistribution.CombatWeightMultiplier);
+        if (_treasureSlider != null) _treasureSlider.Value = CleanSliderValue(tweaks.MapNodeDistribution.TreasureRoomMultiplier);
 
-        if (_enemyHpSlider != null) _enemyHpSlider.Value = effective.EnemyHealthMultiplier;
-        if (_enemyDmgSlider != null) _enemyDmgSlider.Value = effective.EnemyDamageMultiplier;
-        if (_enemyDefSlider != null) _enemyDefSlider.Value = effective.EnemyDefendMultiplier;
+        if (_enemyHpSlider != null) _enemyHpSlider.Value = CleanSliderValue(effective.EnemyHealthMultiplier);
+        if (_enemyDmgSlider != null) _enemyDmgSlider.Value = CleanSliderValue(effective.EnemyDamageMultiplier);
+        if (_enemyDefSlider != null) _enemyDefSlider.Value = CleanSliderValue(effective.EnemyDefendMultiplier);
 
-        if (_playerDmgSlider != null) _playerDmgSlider.Value = effective.PlayerDamageMultiplier;
-        if (_playerDefSlider != null) _playerDefSlider.Value = effective.PlayerDefendMultiplier;
+        if (_playerDmgSlider != null) _playerDmgSlider.Value = CleanSliderValue(effective.PlayerDamageMultiplier);
+        if (_playerDefSlider != null) _playerDefSlider.Value = CleanSliderValue(effective.PlayerDefendMultiplier);
         if (_maxEnergySpin != null) _maxEnergySpin.Value = effective.MaxEnergy;
-        if (_gameSpeedSlider != null) _gameSpeedSlider.Value = effective.GameSpeedMultiplier;
-        if (_orbValueSlider != null) _orbValueSlider.Value = effective.OrbValueMultiplier;
+        if (_gameSpeedSlider != null) _gameSpeedSlider.Value = CleanSliderValue(effective.GameSpeedMultiplier);
+        if (_orbValueSlider != null) _orbValueSlider.Value = CleanSliderValue(effective.OrbValueMultiplier);
         if (_bonusOrbPassiveSpin != null) _bonusOrbPassiveSpin.Value = effective.BonusOrbPassiveTriggers;
-        if (_summonAmountSlider != null) _summonAmountSlider.Value = effective.SummonAmountMultiplier;
+        if (_summonAmountSlider != null) _summonAmountSlider.Value = CleanSliderValue(effective.SummonAmountMultiplier);
         if (_bonusCardPlaySpin != null) _bonusCardPlaySpin.Value = effective.BonusCardPlayCount;
         if (_bonusXValueSpin != null) _bonusXValueSpin.Value = effective.BonusXValue;
 
-        if (_restHealSlider != null) _restHealSlider.Value = effective.RestSiteHealMultiplier;
-        if (_cardUpgradeChanceSlider != null) _cardUpgradeChanceSlider.Value = effective.CardUpgradeChanceMultiplier;
+        if (_restHealSlider != null) _restHealSlider.Value = CleanSliderValue(effective.RestSiteHealMultiplier);
+        if (_cardUpgradeChanceSlider != null) _cardUpgradeChanceSlider.Value = CleanSliderValue(effective.CardUpgradeChanceMultiplier);
         if (_cardRewardPickSpin != null) _cardRewardPickSpin.Value = effective.CardRewardPickCount;
         if (_guaranteedPotionsCheck != null) _guaranteedPotionsCheck.ButtonPressed = effective.GuaranteedPotionDrops;
         if (_unlimitedShopRemovalCheck != null) _unlimitedShopRemovalCheck.ButtonPressed = effective.UnlimitedShopCardRemoval;
@@ -2590,7 +2616,7 @@ public partial class ModSettingsDialog : CanvasLayer
         var endlessSnap = RunTweaksSaveManager.ActiveSnapshot;
         bool endlessActive = RunTweaksSaveManager.IsEndlessModeActive();
         if (_endlessModeCheck != null) _endlessModeCheck.ButtonPressed = endlessActive;
-        if (_endlessMultiplierSpin != null) _endlessMultiplierSpin.Value = endlessSnap?.PreRunTweaks?.EndlessMode?.EnemyScalingMultiplier ?? (tweaks.EndlessMode?.EnemyScalingMultiplier ?? 2.0f);
+        if (_endlessMultiplierSpin != null) _endlessMultiplierSpin.Value = CleanSliderValue(endlessSnap?.PreRunTweaks?.EndlessMode?.EnemyScalingMultiplier ?? (tweaks.EndlessMode?.EnemyScalingMultiplier ?? 2.0f));
         if (_freeMapNavCheck != null) _freeMapNavCheck.ButtonPressed = RunTweaksSaveManager.IsFreeMapNavigationActive();
 
         if (_godModeCheck != null) _godModeCheck.ButtonPressed = RuntimeStateManager.GodModeEnabled;
@@ -2637,7 +2663,7 @@ public partial class ModSettingsDialog : CanvasLayer
         }
     }
 
-    private void SaveSettingsValues()
+    private void SaveSettingsValues(bool persistToDisk = true)
     {
         if (_isLoadingSettings) return;
         try
@@ -2646,6 +2672,10 @@ public partial class ModSettingsDialog : CanvasLayer
             var effective = RunTweaksSaveManager.GetEffectivePreRunTweaks();
             var sandbox = ConfigManager.Current.CombatSandbox;
             var general = ConfigManager.Current.General;
+
+            float prevPlayerDmg = effective.PlayerDamageMultiplier;
+            float prevPlayerDef = effective.PlayerDefendMultiplier;
+            bool prevFreeMapNav = RunTweaksSaveManager.IsFreeMapNavigationActive();
 
             general.ConsoleHotkey = string.IsNullOrWhiteSpace(_consoleHotkeyVal) ? GeneralConfig.DefaultConsoleHotkey : _consoleHotkeyVal;
             general.GuiOverlayHotkey = string.IsNullOrWhiteSpace(_guiHotkeyVal) ? GeneralConfig.DefaultGuiOverlayHotkey : _guiHotkeyVal;
@@ -2663,8 +2693,8 @@ public partial class ModSettingsDialog : CanvasLayer
             }
 
             if (_mapRoomCountSpin != null && GodotObject.IsInstanceValid(_mapRoomCountSpin)) tweaks.MapRoomCount = (int)_mapRoomCountSpin.Value;
-            if (_goldSlider != null && GodotObject.IsInstanceValid(_goldSlider)) tweaks.GoldRewardMultiplier = (float)_goldSlider.Value;
-            if (_shopDiscountSlider != null && GodotObject.IsInstanceValid(_shopDiscountSlider)) tweaks.ShopDiscountMultiplier = (float)_shopDiscountSlider.Value;
+            if (_goldSlider != null && GodotObject.IsInstanceValid(_goldSlider)) tweaks.GoldRewardMultiplier = (float)Math.Round(_goldSlider.Value, 4);
+            if (_shopDiscountSlider != null && GodotObject.IsInstanceValid(_shopDiscountSlider)) tweaks.ShopDiscountMultiplier = (float)Math.Round(_shopDiscountSlider.Value, 4);
             if (_cardRewardSpin != null && GodotObject.IsInstanceValid(_cardRewardSpin)) tweaks.CardRewardCount = (int)_cardRewardSpin.Value;
             if (_bonusGoldSpin != null && GodotObject.IsInstanceValid(_bonusGoldSpin)) tweaks.StartingGoldBonus = (int)_bonusGoldSpin.Value;
             if (_bonusHpSpin != null && GodotObject.IsInstanceValid(_bonusHpSpin)) tweaks.StartingMaxHpBonus = (int)_bonusHpSpin.Value;
@@ -2676,28 +2706,28 @@ public partial class ModSettingsDialog : CanvasLayer
 
             if (tweaks.MapNodeDistribution != null)
             {
-                if (_eliteSlider != null && GodotObject.IsInstanceValid(_eliteSlider)) tweaks.MapNodeDistribution.EliteWeightMultiplier = (float)_eliteSlider.Value;
-                if (_shopSlider != null && GodotObject.IsInstanceValid(_shopSlider)) tweaks.MapNodeDistribution.ShopWeightMultiplier = (float)_shopSlider.Value;
-                if (_eventSlider != null && GodotObject.IsInstanceValid(_eventSlider)) tweaks.MapNodeDistribution.EventWeightMultiplier = (float)_eventSlider.Value;
-                if (_restSlider != null && GodotObject.IsInstanceValid(_restSlider)) tweaks.MapNodeDistribution.RestSiteWeightMultiplier = (float)_restSlider.Value;
-                if (_combatSlider != null && GodotObject.IsInstanceValid(_combatSlider)) tweaks.MapNodeDistribution.CombatWeightMultiplier = (float)_combatSlider.Value;
-                if (_treasureSlider != null && GodotObject.IsInstanceValid(_treasureSlider)) tweaks.MapNodeDistribution.TreasureRoomMultiplier = (float)_treasureSlider.Value;
+                if (_eliteSlider != null && GodotObject.IsInstanceValid(_eliteSlider)) tweaks.MapNodeDistribution.EliteWeightMultiplier = (float)Math.Round(_eliteSlider.Value, 4);
+                if (_shopSlider != null && GodotObject.IsInstanceValid(_shopSlider)) tweaks.MapNodeDistribution.ShopWeightMultiplier = (float)Math.Round(_shopSlider.Value, 4);
+                if (_eventSlider != null && GodotObject.IsInstanceValid(_eventSlider)) tweaks.MapNodeDistribution.EventWeightMultiplier = (float)Math.Round(_eventSlider.Value, 4);
+                if (_restSlider != null && GodotObject.IsInstanceValid(_restSlider)) tweaks.MapNodeDistribution.RestSiteWeightMultiplier = (float)Math.Round(_restSlider.Value, 4);
+                if (_combatSlider != null && GodotObject.IsInstanceValid(_combatSlider)) tweaks.MapNodeDistribution.CombatWeightMultiplier = (float)Math.Round(_combatSlider.Value, 4);
+                if (_treasureSlider != null && GodotObject.IsInstanceValid(_treasureSlider)) tweaks.MapNodeDistribution.TreasureRoomMultiplier = (float)Math.Round(_treasureSlider.Value, 4);
             }
 
-            if (_enemyHpSlider != null && GodotObject.IsInstanceValid(_enemyHpSlider)) tweaks.EnemyHealthMultiplier = (float)_enemyHpSlider.Value;
-            if (_enemyDmgSlider != null && GodotObject.IsInstanceValid(_enemyDmgSlider)) tweaks.EnemyDamageMultiplier = (float)_enemyDmgSlider.Value;
-            if (_enemyDefSlider != null && GodotObject.IsInstanceValid(_enemyDefSlider)) tweaks.EnemyDefendMultiplier = (float)_enemyDefSlider.Value;
+            if (_enemyHpSlider != null && GodotObject.IsInstanceValid(_enemyHpSlider)) tweaks.EnemyHealthMultiplier = (float)Math.Round(_enemyHpSlider.Value, 4);
+            if (_enemyDmgSlider != null && GodotObject.IsInstanceValid(_enemyDmgSlider)) tweaks.EnemyDamageMultiplier = (float)Math.Round(_enemyDmgSlider.Value, 4);
+            if (_enemyDefSlider != null && GodotObject.IsInstanceValid(_enemyDefSlider)) tweaks.EnemyDefendMultiplier = (float)Math.Round(_enemyDefSlider.Value, 4);
 
             if (_playerDmgSlider != null && GodotObject.IsInstanceValid(_playerDmgSlider))
             {
-                tweaks.PlayerDamageMultiplier = (float)_playerDmgSlider.Value;
-                try { GameHelper.RefreshAllVisibleCards(); } catch { }
+                tweaks.PlayerDamageMultiplier = (float)Math.Round(_playerDmgSlider.Value, 4);
             }
             if (_playerDefSlider != null && GodotObject.IsInstanceValid(_playerDefSlider))
             {
-                tweaks.PlayerDefendMultiplier = (float)_playerDefSlider.Value;
-                try { GameHelper.RefreshAllVisibleCards(); } catch { }
+                tweaks.PlayerDefendMultiplier = (float)Math.Round(_playerDefSlider.Value, 4);
             }
+            bool playerCardMultChanged = Math.Abs(tweaks.PlayerDamageMultiplier - prevPlayerDmg) > 0.0001f ||
+                                         Math.Abs(tweaks.PlayerDefendMultiplier - prevPlayerDef) > 0.0001f;
             if (_maxEnergySpin != null && GodotObject.IsInstanceValid(_maxEnergySpin))
             {
                 int energyVal = (int)_maxEnergySpin.Value;
@@ -2709,16 +2739,16 @@ public partial class ModSettingsDialog : CanvasLayer
             }
             if (_gameSpeedSlider != null && GodotObject.IsInstanceValid(_gameSpeedSlider))
             {
-                tweaks.GameSpeedMultiplier = (float)_gameSpeedSlider.Value;
+                tweaks.GameSpeedMultiplier = (float)Math.Round(_gameSpeedSlider.Value, 4);
             }
-            if (_orbValueSlider != null && GodotObject.IsInstanceValid(_orbValueSlider)) tweaks.OrbValueMultiplier = (float)_orbValueSlider.Value;
+            if (_orbValueSlider != null && GodotObject.IsInstanceValid(_orbValueSlider)) tweaks.OrbValueMultiplier = (float)Math.Round(_orbValueSlider.Value, 4);
             if (_bonusOrbPassiveSpin != null && GodotObject.IsInstanceValid(_bonusOrbPassiveSpin)) tweaks.BonusOrbPassiveTriggers = (int)_bonusOrbPassiveSpin.Value;
-            if (_summonAmountSlider != null && GodotObject.IsInstanceValid(_summonAmountSlider)) tweaks.SummonAmountMultiplier = (float)_summonAmountSlider.Value;
+            if (_summonAmountSlider != null && GodotObject.IsInstanceValid(_summonAmountSlider)) tweaks.SummonAmountMultiplier = (float)Math.Round(_summonAmountSlider.Value, 4);
             if (_bonusCardPlaySpin != null && GodotObject.IsInstanceValid(_bonusCardPlaySpin)) tweaks.BonusCardPlayCount = (int)_bonusCardPlaySpin.Value;
             if (_bonusXValueSpin != null && GodotObject.IsInstanceValid(_bonusXValueSpin)) tweaks.BonusXValue = (int)_bonusXValueSpin.Value;
 
-            if (_restHealSlider != null && GodotObject.IsInstanceValid(_restHealSlider)) tweaks.RestSiteHealMultiplier = (float)_restHealSlider.Value;
-            if (_cardUpgradeChanceSlider != null && GodotObject.IsInstanceValid(_cardUpgradeChanceSlider)) tweaks.CardUpgradeChanceMultiplier = (float)_cardUpgradeChanceSlider.Value;
+            if (_restHealSlider != null && GodotObject.IsInstanceValid(_restHealSlider)) tweaks.RestSiteHealMultiplier = (float)Math.Round(_restHealSlider.Value, 4);
+            if (_cardUpgradeChanceSlider != null && GodotObject.IsInstanceValid(_cardUpgradeChanceSlider)) tweaks.CardUpgradeChanceMultiplier = (float)Math.Round(_cardUpgradeChanceSlider.Value, 4);
             if (_cardRewardPickSpin != null && GodotObject.IsInstanceValid(_cardRewardPickSpin)) tweaks.CardRewardPickCount = (int)_cardRewardPickSpin.Value;
             if (_guaranteedPotionsCheck != null && GodotObject.IsInstanceValid(_guaranteedPotionsCheck)) tweaks.GuaranteedPotionDrops = _guaranteedPotionsCheck.ButtonPressed;
             if (_unlimitedShopRemovalCheck != null && GodotObject.IsInstanceValid(_unlimitedShopRemovalCheck)) tweaks.UnlimitedShopCardRemoval = _unlimitedShopRemovalCheck.ButtonPressed;
@@ -2727,9 +2757,9 @@ public partial class ModSettingsDialog : CanvasLayer
             if (tweaks.EndlessMode != null)
             {
                 if (_endlessModeCheck != null && GodotObject.IsInstanceValid(_endlessModeCheck)) tweaks.EndlessMode.Enabled = _endlessModeCheck.ButtonPressed;
-                if (_endlessMultiplierSpin != null && GodotObject.IsInstanceValid(_endlessMultiplierSpin)) tweaks.EndlessMode.EnemyScalingMultiplier = (float)_endlessMultiplierSpin.Value;
+                if (_endlessMultiplierSpin != null && GodotObject.IsInstanceValid(_endlessMultiplierSpin)) tweaks.EndlessMode.EnemyScalingMultiplier = (float)Math.Round(_endlessMultiplierSpin.Value, 4);
             }
-            if (_freeMapNavCheck != null && GodotObject.IsInstanceValid(_freeMapNavCheck))
+            if (_freeMapNavCheck != null && GodotObject.IsInstanceValid(_freeMapNavCheck) && _freeMapNavCheck.ButtonPressed != prevFreeMapNav)
             {
                 RunTweaksSaveManager.SetFreeMapNavigation(_freeMapNavCheck.ButtonPressed);
             }
@@ -2772,7 +2802,11 @@ public partial class ModSettingsDialog : CanvasLayer
             }
             if (_bonusDrawSpin != null && GodotObject.IsInstanceValid(_bonusDrawSpin)) sandbox.BonusDrawPerTurn = (int)_bonusDrawSpin.Value;
 
-            SyncLiveTweaksToActiveSnapshot(tweaks);
+            SyncLiveTweaksToActiveSnapshot(tweaks, persistToDisk);
+            if (playerCardMultChanged)
+            {
+                try { GameHelper.RefreshAllVisibleCards(); } catch { }
+            }
 
             if (_dialogPanel != null && GodotObject.IsInstanceValid(_dialogPanel) && _dialogPanel.Visible)
             {
@@ -2785,8 +2819,11 @@ public partial class ModSettingsDialog : CanvasLayer
                 }
             }
 
-            ConfigManager.SaveConfig();
-            ModLogger.Debug("Mod settings saved successfully.");
+            if (persistToDisk)
+            {
+                ConfigManager.SaveConfig();
+                ModLogger.Debug("Mod settings saved successfully.");
+            }
         }
         catch (Exception ex)
         {
@@ -2956,7 +2993,7 @@ public partial class ModSettingsDialog : CanvasLayer
         _presetOptionButton.Select(selectIdx);
     }
 
-    private static void SyncLiveTweaksToActiveSnapshot(PreRunTweaksConfig tweaks)
+    private static void SyncLiveTweaksToActiveSnapshot(PreRunTweaksConfig tweaks, bool persistToDisk = true)
     {
         var snap = RunTweaksSaveManager.ActiveSnapshot;
         if (snap?.PreRunTweaks == null) return;
@@ -2985,8 +3022,14 @@ public partial class ModSettingsDialog : CanvasLayer
             snap.PreRunTweaks.EndlessMode.Enabled = tweaks.EndlessMode.Enabled;
             snap.PreRunTweaks.EndlessMode.EnemyScalingMultiplier = tweaks.EndlessMode.EnemyScalingMultiplier;
         }
-        RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
-        RunTweaksSaveManager.SaveActiveSnapshot();
+        if (RunTweaksSaveManager.IsCustomRun(snap.PreRunTweaks))
+        {
+            RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
+        }
+        if (persistToDisk)
+        {
+            RunTweaksSaveManager.SaveActiveSnapshot();
+        }
     }
 }
 

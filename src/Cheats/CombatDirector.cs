@@ -85,14 +85,17 @@ public static class CombatDirector
     {
         foreach (var enemy in enemies)
         {
+            var cm = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
+            if (cm == null || !cm.IsInProgress || cm.IsOverOrEnding) break;
             if (enemy != null && !enemy.IsDead)
             {
                 await MegaCrit.Sts2.Core.Commands.CreatureCmd.Kill(enemy);
             }
         }
-        if (MegaCrit.Sts2.Core.Combat.CombatManager.Instance != null)
+        var combatMgr = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
+        if (combatMgr != null && combatMgr.IsInProgress && !combatMgr.IsOverOrEnding)
         {
-            await MegaCrit.Sts2.Core.Combat.CombatManager.Instance.CheckWinCondition();
+            await combatMgr.CheckWinCondition();
         }
     }
 
@@ -117,9 +120,10 @@ public static class CombatDirector
         {
             await MegaCrit.Sts2.Core.Commands.CreatureCmd.Kill(enemy);
         }
-        if (MegaCrit.Sts2.Core.Combat.CombatManager.Instance != null)
+        var combatMgr = MegaCrit.Sts2.Core.Combat.CombatManager.Instance;
+        if (combatMgr != null && combatMgr.IsInProgress && !combatMgr.IsOverOrEnding)
         {
-            await MegaCrit.Sts2.Core.Combat.CombatManager.Instance.CheckWinCondition();
+            await combatMgr.CheckWinCondition();
         }
     }
 

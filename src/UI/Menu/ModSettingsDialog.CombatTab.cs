@@ -752,12 +752,14 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private void RefreshRealTimeStatusTabs()
     {
+        _statusesRefreshPending = false;
         if (_dialogPanel == null || !_dialogPanel.Visible) return;
 
         if (_playerActiveStatusesGrid != null && GodotObject.IsInstanceValid(_playerActiveStatusesGrid))
         {
             foreach (var child in _playerActiveStatusesGrid.GetChildren())
             {
+                _playerActiveStatusesGrid.RemoveChild(child);
                 child.QueueFree();
             }
 

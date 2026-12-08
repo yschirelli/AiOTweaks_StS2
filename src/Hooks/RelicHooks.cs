@@ -65,7 +65,7 @@ public static class RelicHooks
         [HarmonyPostfix]
         public static void Postfix(RelicGrabBag __instance, RelicRarity rarity, Func<RelicModel, bool> filter, IRunState runState, RelicModel? __result)
         {
-            if (RunTweaksSaveManager.GetEffectivePreRunTweaks().AllowMultipleRelics && __result != null && DequesField != null)
+            if (RunTweaksSaveManager.GetEffectivePreRunTweaks().AllowMultipleRelics && __result != null && __result.Rarity == rarity && DequesField != null)
             {
                 try
                 {
@@ -89,7 +89,7 @@ public static class RelicHooks
         [HarmonyPostfix]
         public static void Postfix(RelicGrabBag __instance, RelicRarity rarity, Func<RelicModel, bool> filter, IRunState runState, RelicModel? __result)
         {
-            if (RunTweaksSaveManager.GetEffectivePreRunTweaks().AllowMultipleRelics && __result != null && DequesField != null)
+            if (RunTweaksSaveManager.GetEffectivePreRunTweaks().AllowMultipleRelics && __result != null && __result.Rarity == rarity && DequesField != null)
             {
                 try
                 {

@@ -277,6 +277,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private void RefreshRealTimePotionTabs()
     {
+        _potionsRefreshPending = false;
         if (_dialogPanel == null || !_dialogPanel.Visible) return;
 
         if (_potionSlotsSpin != null)
@@ -292,6 +293,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
         foreach (var child in _activePotionsGrid.GetChildren())
         {
+            _activePotionsGrid.RemoveChild(child);
             child.QueueFree();
         }
 

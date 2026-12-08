@@ -44,6 +44,11 @@ public static partial class GameHelper
     private static readonly PropertyInfo? RunManagerStateProp = typeof(RunManager).GetProperty("State", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
     private static readonly FieldInfo? CombatTrackerStateField = typeof(CombatStateTracker).GetField("_state", BindingFlags.NonPublic | BindingFlags.Instance);
     private static readonly FieldInfo? GoldRewardAmountField = typeof(GoldReward).GetField("<Amount>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance);
+    private static readonly FieldInfo? NPlayerHandCombatStateField = typeof(MegaCrit.Sts2.Core.Nodes.Combat.NPlayerHand).GetField("_combatState", BindingFlags.NonPublic | BindingFlags.Instance);
+    private static readonly FieldInfo? NCreatureStateDisplayField = typeof(MegaCrit.Sts2.Core.Nodes.Combat.NCreature).GetField("_stateDisplay", BindingFlags.NonPublic | BindingFlags.Instance);
+    private static readonly Dictionary<Type, MethodInfo?> IntentUpdateVisualsMethods = new();
+    private static readonly Dictionary<string, (Key? Key, MouseButton? Mouse)> HotkeyCache = new(StringComparer.Ordinal);
+    private static readonly object HotkeyCacheLock = new();
 
 
     public static void ExecuteConsoleCommand(string command)
@@ -100,8 +105,7 @@ public static partial class GameHelper
 
             if (MegaCrit.Sts2.Core.Nodes.Combat.NPlayerHand.Instance != null)
             {
-                var handStateField = typeof(MegaCrit.Sts2.Core.Nodes.Combat.NPlayerHand).GetField("_combatState", BindingFlags.NonPublic | BindingFlags.Instance);
-                if (handStateField?.GetValue(MegaCrit.Sts2.Core.Nodes.Combat.NPlayerHand.Instance) is CombatState handCombatState && handCombatState.Players is { Count: > 0 } handPlayers)
+                if (NPlayerHandCombatStateField?.GetValue(MegaCrit.Sts2.Core.Nodes.Combat.NPlayerHand.Instance) is CombatState handCombatState && handCombatState.Players is { Count: > 0 } handPlayers)
                 {
                     var player = LocalContext.GetMe(handPlayers) ?? handPlayers[0];
                     if (player != null)
@@ -154,9 +158,7 @@ public static partial class GameHelper
             var combatState = GetCombatState();
             if (combatState != null)
             {
-                var enemies = combatState.Enemies;
-                ModLogger.Verbose("GameHelper", $"GetActiveCombatEnemies: Resolved {enemies?.Count ?? 0} enemies from CombatState.");
-                return enemies;
+                return combatState.Enemies;
             }
         }
         catch (Exception ex)
@@ -317,7 +319,10 @@ public static partial class GameHelper
         if (AIOTweaks.Hooks.RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks != null)
         {
             AIOTweaks.Hooks.RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks.MaxEnergy = maxEnergy;
-            AIOTweaks.Hooks.RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
+            if (maxEnergy != 3 || AIOTweaks.Hooks.RunTweaksSaveManager.IsCustomRun(AIOTweaks.Hooks.RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks))
+            {
+                AIOTweaks.Hooks.RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
+            }
             AIOTweaks.Hooks.RunTweaksSaveManager.SaveActiveSnapshot();
         }
 
@@ -405,16 +410,18 @@ public static partial class GameHelper
     {
         try
         {
+            HashSet<MegaCrit.Sts2.Core.Nodes.Cards.NCard>? updatedCards = null;
             if (MegaCrit.Sts2.Core.Nodes.Combat.NPlayerHand.Instance != null)
             {
                 var hand = MegaCrit.Sts2.Core.Nodes.Combat.NPlayerHand.Instance;
                 var activeHolders = hand.ActiveHolders;
                 if (activeHolders != null)
                 {
+                    updatedCards = new HashSet<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
                     foreach (var holder in activeHolders)
                     {
                         var card = holder?.CardNode;
-                        if (card != null && GodotObject.IsInstanceValid(card) && card.IsInsideTree())
+                        if (card != null && GodotObject.IsInstanceValid(card) && card.IsInsideTree() && updatedCards.Add(card))
                         {
                             card.UpdateVisuals(card.DisplayingPile, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
                         }
@@ -425,7 +432,7 @@ public static partial class GameHelper
             var runRoot = NRun.Instance as Node ?? ((SceneTree)Engine.GetMainLoop())?.Root;
             if (runRoot != null && GodotObject.IsInstanceValid(runRoot))
             {
-                RefreshCardsInNode(runRoot);
+                RefreshCardsInNode(runRoot, updatedCards);
             }
         }
         catch (Exception ex)
@@ -434,17 +441,20 @@ public static partial class GameHelper
         }
     }
 
-    private static void RefreshCardsInNode(Node node)
+    private static void RefreshCardsInNode(Node node, HashSet<MegaCrit.Sts2.Core.Nodes.Cards.NCard>? updatedCards)
     {
         if (node == null || !GodotObject.IsInstanceValid(node)) return;
 
         if (node is MegaCrit.Sts2.Core.Nodes.Cards.NCard ncard && GodotObject.IsInstanceValid(ncard) && ncard.IsInsideTree())
         {
-            try
+            if (updatedCards == null || updatedCards.Add(ncard))
             {
-                ncard.UpdateVisuals(ncard.DisplayingPile, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+                try
+                {
+                    ncard.UpdateVisuals(ncard.DisplayingPile, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+                }
+                catch { }
             }
-            catch { }
         }
 
         int childCount = node.GetChildCount();
@@ -453,7 +463,7 @@ public static partial class GameHelper
             var child = node.GetChild(i);
             if (child != null && GodotObject.IsInstanceValid(child))
             {
-                RefreshCardsInNode(child);
+                RefreshCardsInNode(child, updatedCards);
             }
         }
     }
@@ -663,11 +673,13 @@ public static partial class GameHelper
             return false;
         }
 
+        CanvasLayer? canvasLayer = null;
+        NMerchantInventory? inventoryNode = null;
+        NProceedButton? proceedButton = null;
+        NMerchantRoom? tempRoom = null;
+
         try
         {
-            // Cache screen shake target before opening shop overlay so we can restore it when closed
-            _prevScreenShakeTarget = NGame.Instance?.ScreenshakeTarget;
-
             var tree = (SceneTree)Engine.GetMainLoop();
             if (tree?.Root == null) return false;
 
@@ -676,6 +688,9 @@ public static partial class GameHelper
             {
                 CleanUpShopOverlay(existingLayer, null, null);
             }
+
+            // Capture screen shake target AFTER cleaning up any prior overlay so RestoreScreenShakeTarget doesn't wipe it
+            _prevScreenShakeTarget = NGame.Instance?.ScreenshakeTarget;
 
             PackedScene? packed = null;
             foreach (string scenePath in new[] { "res://scenes/rooms/standard_merchant_room.tscn", "res://scenes/rooms/merchant_room.tscn" })
@@ -693,14 +708,13 @@ public static partial class GameHelper
                 return false;
             }
 
-            var tempRoom = packed.Instantiate<NMerchantRoom>();
+            tempRoom = packed.Instantiate<NMerchantRoom>();
             if (tempRoom == null)
             {
                 ModLogger.Error("OpenShopMenu: Instantiated scene is not NMerchantRoom");
                 return false;
             }
 
-            NMerchantInventory? inventoryNode = null;
             foreach (var child in tempRoom.GetChildren())
             {
                 if (child is NMerchantInventory inv)
@@ -724,21 +738,19 @@ public static partial class GameHelper
                 return false;
             }
 
-            NProceedButton? proceedButton = tempRoom.ProceedButton
+            proceedButton = tempRoom.ProceedButton
                 ?? tempRoom.GetNodeOrNull<NProceedButton>("%ProceedButton")
                 ?? tempRoom.GetNodeOrNull<NProceedButton>("ProceedButton")
                 ?? tempRoom.FindChild("ProceedButton", true, false) as NProceedButton;
 
-            // Detach inventory and proceed button before freeing tempRoom
-            tempRoom.RemoveChild(inventoryNode);
-            if (proceedButton != null)
-            {
-                tempRoom.RemoveChild(proceedButton);
-            }
+            // Detach inventory and proceed button from their actual parents before freeing tempRoom
+            inventoryNode.GetParent()?.RemoveChild(inventoryNode);
+            proceedButton?.GetParent()?.RemoveChild(proceedButton);
             tempRoom.QueueFree();
+            tempRoom = null;
 
             // Create CanvasLayer overlay with high layer order to display on top of combat/map/events
-            var canvasLayer = new CanvasLayer
+            canvasLayer = new CanvasLayer
             {
                 Name = "AIOTweaks_ShopCanvasLayer",
                 Layer = 100
@@ -781,6 +793,26 @@ public static partial class GameHelper
         catch (Exception ex)
         {
             ModLogger.Error($"OpenShopMenu failed with exception: {ex.Message}", ex);
+            if (tempRoom != null && GodotObject.IsInstanceValid(tempRoom))
+            {
+                tempRoom.QueueFree();
+            }
+            if (canvasLayer != null && GodotObject.IsInstanceValid(canvasLayer))
+            {
+                CleanUpShopOverlay(canvasLayer, proceedButton, inventoryNode);
+            }
+            else
+            {
+                if (inventoryNode != null && GodotObject.IsInstanceValid(inventoryNode))
+                {
+                    inventoryNode.QueueFree();
+                }
+                if (proceedButton != null && GodotObject.IsInstanceValid(proceedButton))
+                {
+                    proceedButton.QueueFree();
+                }
+                _prevScreenShakeTarget = null;
+            }
             return false;
         }
     }
@@ -941,16 +973,7 @@ public static partial class GameHelper
 
             if (currentHpChange > 0)
             {
-                try
-                {
-                    _ = CreatureCmd.Heal(creature, currentHpChange, true);
-                    ModLogger.Verbose("GameHelper", $"Executed CreatureCmd.Heal for {currentHpChange} HP.");
-                }
-                catch
-                {
-                    creature.HealInternal(currentHpChange);
-                    ModLogger.Verbose("GameHelper", $"Executed creature.HealInternal for {currentHpChange} HP.");
-                }
+                TaskHelper.RunSafely(HealCreatureAsync(creature, currentHpChange));
             }
             else if (currentHpChange < 0)
             {
@@ -1020,8 +1043,7 @@ public static partial class GameHelper
                     var node = combatRoom.GetCreatureNode(creature);
                     if (node != null)
                     {
-                        var stateDisplayField = typeof(MegaCrit.Sts2.Core.Nodes.Combat.NCreature).GetField("_stateDisplay", BindingFlags.NonPublic | BindingFlags.Instance);
-                        if (stateDisplayField?.GetValue(node) is GodotObject stateDisplay)
+                        if (NCreatureStateDisplayField?.GetValue(node) is GodotObject stateDisplay)
                         {
                             stateDisplay.Call("RefreshValues");
                             ModLogger.Verbose("GameHelper", "Invoked single creature stateDisplay RefreshValues.");
@@ -1034,8 +1056,7 @@ public static partial class GameHelper
                     {
                         if (node != null)
                         {
-                            var stateDisplayField = typeof(MegaCrit.Sts2.Core.Nodes.Combat.NCreature).GetField("_stateDisplay", BindingFlags.NonPublic | BindingFlags.Instance);
-                            if (stateDisplayField?.GetValue(node) is GodotObject stateDisplay)
+                            if (NCreatureStateDisplayField?.GetValue(node) is GodotObject stateDisplay)
                             {
                                 stateDisplay.Call("RefreshValues");
                             }
@@ -1073,8 +1094,7 @@ public static partial class GameHelper
 
                         try
                         {
-                            var stateDisplayField = typeof(MegaCrit.Sts2.Core.Nodes.Combat.NCreature).GetField("_stateDisplay", BindingFlags.NonPublic | BindingFlags.Instance);
-                            if (stateDisplayField?.GetValue(node) is GodotObject stateDisplay && GodotObject.IsInstanceValid(stateDisplay))
+                            if (NCreatureStateDisplayField?.GetValue(node) is GodotObject stateDisplay && GodotObject.IsInstanceValid(stateDisplay))
                             {
                                 stateDisplay.Call("RefreshValues");
                             }
@@ -1090,7 +1110,12 @@ public static partial class GameHelper
                                 {
                                     if (child != null && GodotObject.IsInstanceValid(child))
                                     {
-                                        var updateVisualsMethod = child.GetType().GetMethod("UpdateVisuals", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                                        var childType = child.GetType();
+                                        if (!IntentUpdateVisualsMethods.TryGetValue(childType, out var updateVisualsMethod))
+                                        {
+                                            updateVisualsMethod = childType.GetMethod("UpdateVisuals", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                                            IntentUpdateVisualsMethods[childType] = updateVisualsMethod;
+                                        }
                                         updateVisualsMethod?.Invoke(child, null);
                                     }
                                 }
@@ -1158,60 +1183,87 @@ public static partial class GameHelper
         return null;
     }
 
-    public static bool IsKeyMatch(InputEventKey keyEvent, string? hotkey)
+    private static async System.Threading.Tasks.Task HealCreatureAsync(Creature creature, int amount)
     {
-        if (keyEvent == null || string.IsNullOrWhiteSpace(hotkey) || hotkey.Equals("None", StringComparison.OrdinalIgnoreCase))
+        try
         {
-            return false;
+            await CreatureCmd.Heal(creature, amount, true);
+            ModLogger.Verbose("GameHelper", $"Executed CreatureCmd.Heal for {amount} HP.");
+        }
+        catch
+        {
+            creature.HealInternal(amount);
+            ModLogger.Verbose("GameHelper", $"Executed creature.HealInternal for {amount} HP.");
+        }
+        RefreshHealthUi(creature);
+    }
+
+    private static (Key? Key, MouseButton? Mouse) GetParsedHotkey(string? hotkey)
+    {
+        if (string.IsNullOrWhiteSpace(hotkey) || hotkey.Equals("None", StringComparison.OrdinalIgnoreCase))
+        {
+            return (null, null);
         }
 
+        lock (HotkeyCacheLock)
+        {
+            if (HotkeyCache.TryGetValue(hotkey, out var cached))
+            {
+                return cached;
+            }
+        }
+
+        Key? key = null;
         string trimmed = hotkey.Trim();
         if (Enum.TryParse<Key>(trimmed, true, out var parsedKey))
         {
-            if (keyEvent.Keycode == parsedKey || keyEvent.PhysicalKeycode == parsedKey)
-            {
-                return true;
-            }
+            key = parsedKey;
         }
-
-        if ((trimmed == "`" || trimmed == "~" || trimmed.Equals("Backquote", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("Grave", StringComparison.OrdinalIgnoreCase))
-            && (keyEvent.Keycode == Key.Quoteleft || keyEvent.PhysicalKeycode == Key.Quoteleft))
+        else if (trimmed == "`" || trimmed == "~" || trimmed.Equals("Backquote", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("Grave", StringComparison.OrdinalIgnoreCase))
         {
-            return true;
+            key = Key.Quoteleft;
         }
-
-        if (trimmed.Length == 1 && Enum.TryParse<Key>(trimmed.ToUpperInvariant(), true, out var charKey))
+        else if (trimmed.Length == 1 && Enum.TryParse<Key>(trimmed.ToUpperInvariant(), true, out var charKey))
         {
-            if (keyEvent.Keycode == charKey || keyEvent.PhysicalKeycode == charKey)
-            {
-                return true;
-            }
+            key = charKey;
         }
 
-        return false;
-    }
-
-    public static bool IsMouseButtonMatch(InputEventMouseButton mouseEvent, string? hotkey)
-    {
-        if (mouseEvent == null || string.IsNullOrWhiteSpace(hotkey) || hotkey.Equals("None", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        string clean = hotkey.Trim().Replace(" ", "").ToLowerInvariant();
+        string clean = trimmed.Replace(" ", "").ToLowerInvariant();
         int parenIdx = clean.IndexOf('(');
         if (parenIdx > 0)
         {
             clean = clean.Substring(0, parenIdx);
         }
 
-        return mouseEvent.ButtonIndex switch
+        MouseButton? mouse = clean switch
         {
-            MouseButton.Xbutton1 => clean is "mouse4" or "mousebutton4" or "xbutton1" or "thumb1" or "mousethumb1" or "button4" or "back",
-            MouseButton.Xbutton2 => clean is "mouse5" or "mousebutton5" or "xbutton2" or "thumb2" or "mousethumb2" or "button5" or "forward",
-            MouseButton.Middle => clean is "mouse3" or "mousebutton3" or "middle" or "middlemouse" or "mousemiddle" or "wheelbutton" or "button3",
-            _ => false
+            "mouse4" or "mousebutton4" or "xbutton1" or "thumb1" or "mousethumb1" or "button4" or "back" => MouseButton.Xbutton1,
+            "mouse5" or "mousebutton5" or "xbutton2" or "thumb2" or "mousethumb2" or "button5" or "forward" => MouseButton.Xbutton2,
+            "mouse3" or "mousebutton3" or "middle" or "middlemouse" or "mousemiddle" or "wheelbutton" or "button3" => MouseButton.Middle,
+            _ => null
         };
+
+        var result = (key, mouse);
+        lock (HotkeyCacheLock)
+        {
+            if (HotkeyCache.Count > 256) HotkeyCache.Clear();
+            HotkeyCache[hotkey] = result;
+        }
+        return result;
+    }
+
+    public static bool IsKeyMatch(InputEventKey keyEvent, string? hotkey)
+    {
+        if (keyEvent == null) return false;
+        var parsed = GetParsedHotkey(hotkey);
+        return parsed.Key.HasValue && (keyEvent.Keycode == parsed.Key.Value || keyEvent.PhysicalKeycode == parsed.Key.Value);
+    }
+
+    public static bool IsMouseButtonMatch(InputEventMouseButton mouseEvent, string? hotkey)
+    {
+        if (mouseEvent == null) return false;
+        var parsed = GetParsedHotkey(hotkey);
+        return parsed.Mouse.HasValue && mouseEvent.ButtonIndex == parsed.Mouse.Value;
     }
 
     public static bool IsHotkeyMatch(InputEvent @event, string? hotkey)

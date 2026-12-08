@@ -35,12 +35,14 @@ public static class RelicDirector
         if (relicId.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
             ModLogger.Verbose("RelicDirector", "AddRelic: Batch adding all available relics to inventory...");
-            var allRelics = GameHelper.GetAllRelicIds();
-            foreach (var rel in allRelics)
+            var player = GameHelper.GetActivePlayer();
+            if (player == null)
             {
-                AddRelic(rel, counter);
+                ModLogger.Warn("No active player run detected; cannot add all relics.");
+                return false;
             }
-            OnRelicsChanged?.Invoke();
+            var allRelics = GameHelper.GetAllRelicIds();
+            TaskHelper.RunSafely(ObtainAllRelicsAsync(allRelics, player, counter));
             return true;
         }
 
@@ -122,7 +124,7 @@ public static class RelicDirector
                     r != null && (
                         r.GetType().Name.Equals(relicId, StringComparison.OrdinalIgnoreCase) ||
                         r.Id.Entry.Equals(relicId, StringComparison.OrdinalIgnoreCase) ||
-                        (!string.IsNullOrEmpty(r.Title.GetFormattedText()) && r.Title.GetFormattedText().Equals(relicId, StringComparison.OrdinalIgnoreCase))
+                        string.Equals(r.Title?.GetFormattedText(), relicId, StringComparison.OrdinalIgnoreCase)
                     ));
 
                 if (matchingRelic != null)
@@ -175,6 +177,42 @@ public static class RelicDirector
         {
             ModLogger.Error($"Async RelicCmd.Remove failed for '{rName}'", ex);
         }
+    }
+
+    private static async Task ObtainAllRelicsAsync(System.Collections.Generic.IReadOnlyList<string> relicIds, Player player, int counter)
+    {
+        int obtained = 0;
+        foreach (var relicId in relicIds)
+        {
+            try
+            {
+                var canonical = GameHelper.FindCanonicalRelicModel(relicId);
+                var relicInstance = canonical != null ? GameHelper.CreateRelicForPlayer(canonical, player) : null;
+                if (relicInstance == null) continue;
+
+                if (counter > 0)
+                {
+                    try
+                    {
+                        var counterProp = relicInstance.GetType().GetProperty("Counter") ?? relicInstance.GetType().GetProperty("Count");
+                        if (counterProp != null && counterProp.CanWrite)
+                        {
+                            counterProp.SetValue(relicInstance, counter);
+                        }
+                    }
+                    catch { }
+                }
+
+                await RelicCmd.Obtain(relicInstance, player, -1);
+                obtained++;
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Warn($"Error obtaining relic '{relicId}': {ex.Message}");
+            }
+        }
+        ModLogger.Info($"Batch obtained {obtained} relics via RelicCmd.Obtain.");
+        OnRelicsChanged?.Invoke();
     }
 
     private static async Task RemoveAllRelicsAsync(System.Collections.Generic.List<RelicModel> relics)

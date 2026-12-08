@@ -30,6 +30,7 @@ public partial class DebugConsole : CanvasLayer
     private RichTextLabel? _logLabel;
     private LineEdit? _commandInput;
     private bool _isConsoleVisible = false;
+    public static bool IsConsoleVisible { get; private set; } = false;
 
     private readonly List<string> _commandHistory = new();
     private readonly Queue<ConsoleHelper.ConsoleLogEntry> _logEntries = new();
@@ -79,6 +80,8 @@ public partial class DebugConsole : CanvasLayer
     public override void _ExitTree()
     {
         ModLogger.Verbose("DebugConsole", "_ExitTree called: cleaning up listeners and blocking state...");
+        _isConsoleVisible = false;
+        IsConsoleVisible = false;
         UpdateBlockingState(false);
         ModLogger.OnLogged -= OnLogReceived;
         _pendingLogs.Clear();
@@ -87,12 +90,18 @@ public partial class DebugConsole : CanvasLayer
     public override void _Process(double delta)
     {
         base._Process(delta);
-        DrainPendingLogs();
-        _bossRescueCheckTimer += delta;
-        if (_bossRescueCheckTimer >= 0.25)
+        if (_isConsoleVisible)
         {
-            _bossRescueCheckTimer = 0;
-            EndlessModeHooks.RescueBossRoomProceed();
+            DrainPendingLogs();
+        }
+        if (RuntimeStateManager.CurrentEndlessLoopCount > 0)
+        {
+            _bossRescueCheckTimer += delta;
+            if (_bossRescueCheckTimer >= 0.25)
+            {
+                _bossRescueCheckTimer = 0;
+                EndlessModeHooks.RescueBossRoomProceed();
+            }
         }
     }
 
@@ -278,6 +287,7 @@ public partial class DebugConsole : CanvasLayer
     {
         ModLogger.Verbose("DebugConsole", $"SetConsoleVisibility: {visible}");
         _isConsoleVisible = visible;
+        IsConsoleVisible = visible;
         if (_rootPanel != null)
         {
             _rootPanel.Visible = visible;
@@ -643,7 +653,7 @@ public partial class DebugConsole : CanvasLayer
                 if (parts.Length > 2)
                 {
                     decimal amt = 1;
-                    if (parts.Length > 3 && decimal.TryParse(parts[3], out decimal a)) amt = a;
+                    if (parts.Length > 3 && decimal.TryParse(parts[3], NumberStyles.Number, CultureInfo.InvariantCulture, out decimal a)) amt = a;
                     CardDirector.EnchantCardInDeck(parts[1], parts[2], amt);
                 }
                 else
@@ -769,7 +779,7 @@ public partial class DebugConsole : CanvasLayer
                     {
                         bool active = RunTweaksSaveManager.IsEndlessModeActive();
                         int loop = RuntimeStateManager.CurrentEndlessLoopCount;
-                        float mult = RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks?.EndlessMode?.EnemyScalingMultiplier ?? ConfigManager.Current.PreRunTweaks.EndlessMode.EnemyScalingMultiplier;
+                        float mult = RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks?.EndlessMode?.EnemyScalingMultiplier ?? ConfigManager.Current.PreRunTweaks.EndlessMode?.EnemyScalingMultiplier ?? 2.0f;
                         double scale = Math.Pow(mult, loop);
                         LogToConsole($"[color=cyan]Endless Mode: {(active ? "ACTIVE" : "INACTIVE")} | Loop #{loop} | Multiplier: {mult:F1}x (Current Enemy Scale: {scale:F2}x)[/color]");
                     }
@@ -1730,13 +1740,12 @@ public partial class DebugConsole : CanvasLayer
         return cmd.ToLowerInvariant() switch
         {
             "relic" or "rmrelic" => GameHelper.GetAllRelicIds(),
-            "card" or "handcard" or "rmcard" or "removecard" or "upcard" or "upgradecard" or "exhaustcard" or "exhaust" => GameHelper.GetAllCardIds(),
+            "card" or "handcard" or "rmcard" or "removecard" or "upcard" or "upgradecard" or "exhaustcard" or "exhaust" or "enchant" or "enchantcard" or "disenchant" or "clearenchant" => GameHelper.GetAllCardIds(),
             "potion" or "rmpotion" => GameHelper.GetAllPotionIds(),
             "event" or "eventnow" => GameHelper.GetAllEventIds(),
             "status" or "power" or "rmstatus" => GameHelper.GetAllPowerInfos().Select(p => p.TypeName),
             "fight" or "setboss" => GameHelper.GetAllEncounterInfos().Select(e => e.Id),
             "orb" => GameHelper.GetAllOrbInfos().Select(o => o.Id),
-            "enchant" or "enchantcard" => GameHelper.GetAllEnchantmentIds(),
             _ => Array.Empty<string>()
         };
     }

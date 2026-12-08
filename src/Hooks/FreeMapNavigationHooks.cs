@@ -220,20 +220,30 @@ public static class FreeMapNavigationHooks
         private static readonly FieldInfo? IsInCombatField = AccessTools.Field(typeof(ActionQueueSet), "_isInCombat");
         private static readonly FieldInfo? ActionQueuesField = AccessTools.Field(typeof(ActionQueueSet), "_actionQueues");
         private static readonly FieldInfo? ActionsListField = AccessTools.Field(AccessTools.Inner(typeof(ActionQueueSet), "ActionQueue"), "actions");
+        private static readonly AccessTools.FieldRef<ActionQueueSet, bool>? IsInCombatRef = TryCreateIsInCombatRef();
+
+        private static AccessTools.FieldRef<ActionQueueSet, bool>? TryCreateIsInCombatRef()
+        {
+            try { return AccessTools.FieldRefAccess<ActionQueueSet, bool>("_isInCombat"); }
+            catch { return null; }
+        }
 
         [HarmonyPrefix]
         public static void Prefix(ActionQueueSet __instance)
         {
             try
             {
-                bool isInCombat = (bool)(IsInCombatField?.GetValue(__instance) ?? false);
+                bool isInCombat = IsInCombatRef != null
+                    ? IsInCombatRef(__instance)
+                    : (bool)(IsInCombatField?.GetValue(__instance) ?? false);
                 if (!isInCombat) return;
 
                 var queues = ActionQueuesField?.GetValue(__instance) as System.Collections.IList;
                 if (queues == null) return;
 
-                foreach (var queue in queues)
+                for (int i = 0; i < queues.Count; i++)
                 {
+                    var queue = queues[i];
                     if (queue == null) continue;
                     var actions = ActionsListField?.GetValue(queue) as List<GameAction>;
                     if (actions == null || actions.Count == 0) continue;
@@ -263,10 +273,7 @@ public static class FreeMapNavigationHooks
             if (screen != null && GodotObject.IsInstanceValid(screen))
             {
                 screen.IsTraveling = false;
-                if (!isFreeRoam)
-                {
-                    RecalculateTravelabilityMethod?.Invoke(screen, null);
-                }
+                RecalculateTravelabilityMethod?.Invoke(screen, null);
                 screen.RefreshAllPointVisuals();
                 ModLogger.Debug($"MapGenerationHooks: Refreshed map navigation state (isFreeRoam={isFreeRoam})");
             }

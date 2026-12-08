@@ -1,7 +1,9 @@
 using System;
+using System.Threading.Tasks;
 using AIOTweaks.Core;
 using AIOTweaks.Core.Logging;
 using AIOTweaks.Core.State;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
@@ -38,8 +40,7 @@ public static class EventDirector
                 ModLogger.Verbose("EventDirector", $"Direct room transition executing: adding map history entry for '{eventModel.Id}'...");
                 player?.RunState?.AppendToMapPointHistory(MegaCrit.Sts2.Core.Map.MapPointType.Unknown, RoomType.Event, eventModel.Id);
 
-                _ = RunManager.Instance.EnterRoom(new EventRoom(eventModel));
-                ModLogger.Info($"Directly transitioned to event room '{eventModel.Id}'.");
+                TaskHelper.RunSafely(EnterEventRoomAsync(eventModel, normalizedId));
                 return;
             }
             else
@@ -106,7 +107,22 @@ public static class EventDirector
             return true;
         }
 
-        ModLogger.Verbose("EventDirector", $"TryConsumeForcedEvent: Failed to resolve model for '{queuedId}'.");
+        ModLogger.Warn($"TryConsumeForcedEvent: Failed to resolve model for '{queuedId}'; clearing invalid forced event.");
+        ClearForcedEvent();
         return false;
+    }
+
+    private static async Task EnterEventRoomAsync(EventModel eventModel, string normalizedId)
+    {
+        try
+        {
+            await RunManager.Instance.EnterRoom(new EventRoom(eventModel));
+            ModLogger.Info($"Directly transitioned to event room '{eventModel.Id}'.");
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Warn($"Direct event room transition notice: {ex.Message}. Falling back to console command.");
+            GameHelper.ExecuteConsoleCommand($"event {normalizedId}");
+        }
     }
 }

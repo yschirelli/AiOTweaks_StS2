@@ -124,6 +124,7 @@ public static class CombatHooks
     [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Entities.Creatures.Creature), "LoseHpInternal")]
     public static class CreatureLoseHpInternalPatch
     {
+#if DEBUG
         [HarmonyPrefix]
         public static void Prefix(MegaCrit.Sts2.Core.Entities.Creatures.Creature __instance, ref decimal amount, object[] __args)
         {
@@ -131,12 +132,10 @@ public static class CombatHooks
             decimal originalAmount = amount;
             if (__instance.IsPlayer)
             {
-#if DEBUG
                 if (!isDryRun)
                 {
                     AIOTweaks.Core.Diagnostics.TurnMetricsTracker.RecordDirectDamage(amount);
                 }
-#endif
                 if (RuntimeStateManager.GodModeEnabled)
                 {
                     amount = ProcessPlayerIncomingDamage((int)amount, log: !isDryRun);
@@ -158,6 +157,26 @@ public static class CombatHooks
                 }
             }
         }
+#else
+        [HarmonyPrefix]
+        public static void Prefix(MegaCrit.Sts2.Core.Entities.Creatures.Creature __instance, ref decimal amount)
+        {
+            if (__instance.IsPlayer)
+            {
+                if (RuntimeStateManager.GodModeEnabled)
+                {
+                    amount = ProcessPlayerIncomingDamage((int)amount, log: false);
+                }
+            }
+            else
+            {
+                if (RuntimeStateManager.OneHitKillEnabled && GameHelper.GetActiveCombatEnemies()?.Contains(__instance) == true)
+                {
+                    amount = ProcessMonsterIncomingDamage((int)amount, __instance.CurrentHp, log: false);
+                }
+            }
+        }
+#endif
     }
 
     [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ModifyDamage))]

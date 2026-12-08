@@ -42,6 +42,8 @@ public static partial class GameHelper
     private static List<string>? _cachedEventIds;
     private static Dictionary<string, RelicModel>? _canonicalRelicIndex;
     private static Dictionary<string, CardModel>? _canonicalCardIndex;
+    private static readonly Dictionary<Type, (PropertyInfo? DynamicVars, PropertyInfo? CanonicalVars, PropertyInfo? CanonicalInstance)> ModelVarPropsCache = new();
+    private static readonly Dictionary<Type, (PropertyInfo? PortraitPath, MethodInfo? GetPortraitPath)> CardPortraitMemberCache = new();
 
 
     public static List<string> GetAllRelicIds(bool forceRefresh = false)
@@ -588,7 +590,10 @@ public static partial class GameHelper
         if (AIOTweaks.Hooks.RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks != null)
         {
             AIOTweaks.Hooks.RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks.PotionSlots = slots;
-            AIOTweaks.Hooks.RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
+            if (slots != 3 || AIOTweaks.Hooks.RunTweaksSaveManager.IsCustomRun(AIOTweaks.Hooks.RunTweaksSaveManager.ActiveSnapshot.PreRunTweaks))
+            {
+                AIOTweaks.Hooks.RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
+            }
             AIOTweaks.Hooks.RunTweaksSaveManager.SaveActiveSnapshot();
         }
 
@@ -1003,8 +1008,12 @@ public static partial class GameHelper
 
     public static List<string> GetAllEventIds(bool forceRefresh = false)
     {
-        var infos = GetAllEventInfos(forceRefresh);
-        return infos.Select(e => e.Id).ToList();
+        if (!forceRefresh && _cachedEventIds is { Count: > 0 })
+        {
+            return _cachedEventIds;
+        }
+        GetAllEventInfos(forceRefresh);
+        return _cachedEventIds ?? new List<string>();
     }
 
     public static EventModel? GetEventModel(string idOrName)
@@ -1051,10 +1060,21 @@ public static partial class GameHelper
             var assemblies = AppDomain.CurrentDomain.GetAssemblies();
             foreach (var asm in assemblies)
             {
-                var type = asm.GetType($"MegaCrit.Sts2.Core.Models.Events.{clean}") ??
-                           asm.GetType($"MegaCrit.Sts2.Core.Models.Events.Mocks.{clean}") ??
-                           asm.GetTypes().FirstOrDefault(t => typeof(EventModel).IsAssignableFrom(t) && !t.IsAbstract &&
-                               (t.Name.Equals(clean, StringComparison.OrdinalIgnoreCase) || (ModelDb.GetEntry(t) ?? "").Equals(upper, StringComparison.OrdinalIgnoreCase)));
+                Type? type = null;
+                try
+                {
+                    type = asm.GetType($"MegaCrit.Sts2.Core.Models.Events.{clean}") ??
+                           asm.GetType($"MegaCrit.Sts2.Core.Models.Events.Mocks.{clean}");
+                    if (type == null)
+                    {
+                        Type?[] types;
+                        try { types = asm.GetTypes(); }
+                        catch (ReflectionTypeLoadException ex) { types = ex.Types; }
+                        type = types.FirstOrDefault(t => t != null && typeof(EventModel).IsAssignableFrom(t) && !t.IsAbstract &&
+                            (t.Name.Equals(clean, StringComparison.OrdinalIgnoreCase) || (ModelDb.GetEntry(t) ?? "").Equals(upper, StringComparison.OrdinalIgnoreCase)));
+                    }
+                }
+                catch { continue; }
 
                 if (type != null)
                 {
@@ -1129,14 +1149,30 @@ public static partial class GameHelper
 
     public static string CleanBbCode(string? text) => TextFormatting.CleanBbCode(text);
 
+    private static (PropertyInfo? DynamicVars, PropertyInfo? CanonicalVars, PropertyInfo? CanonicalInstance) GetModelVarProps(Type type)
+    {
+        if (!ModelVarPropsCache.TryGetValue(type, out var props))
+        {
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            props = (
+                type.GetProperty("DynamicVars", flags),
+                type.GetProperty("CanonicalVars", flags),
+                type.GetProperty("CanonicalInstance", flags)
+            );
+            ModelVarPropsCache[type] = props;
+        }
+        return props;
+    }
+
     public static Dictionary<string, decimal> ExtractModelVariables(AbstractModel? model)
     {
         var dict = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
         if (model == null) return dict;
 
+        var (dvarsProp, canVarsProp, canInstProp) = GetModelVarProps(model.GetType());
+
         try
         {
-            var dvarsProp = model.GetType().GetProperty("DynamicVars", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
             if (dvarsProp?.GetValue(model) is MegaCrit.Sts2.Core.Localization.DynamicVars.DynamicVarSet dvars)
             {
                 foreach (var kvp in dvars)
@@ -1153,7 +1189,6 @@ public static partial class GameHelper
 
         try
         {
-            var canVarsProp = model.GetType().GetProperty("CanonicalVars", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
             if (canVarsProp?.GetValue(model) is System.Collections.IEnumerable canVars)
             {
                 foreach (var item in canVars)
@@ -1171,7 +1206,6 @@ public static partial class GameHelper
         try
         {
             // Also check CanonicalInstance if different
-            var canInstProp = model.GetType().GetProperty("CanonicalInstance", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
             if (canInstProp?.GetValue(model) is AbstractModel canInst && canInst != model)
             {
                 var canDict = ExtractModelVariables(canInst);
@@ -2118,16 +2152,17 @@ public static partial class GameHelper
     {
         try
         {
-            if (ModelDb.AllCards != null)
+            if (GetCanonicalCardIndex().TryGetValue(cardId, out var model) && model != null)
             {
-                var model = ModelDb.AllCards.FirstOrDefault(c => c != null && c.GetType().Name == cardId);
-                if (model != null)
+                var type = model.GetType();
+                if (!CardPortraitMemberCache.TryGetValue(type, out var members))
                 {
-                    var prop = model.GetType().GetProperty("PortraitPath", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                    if (prop != null) return prop.GetValue(model) as string;
-                    var method = model.GetType().GetMethod("GetPortraitPath", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                    if (method != null) return method.Invoke(model, null) as string;
+                    const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                    members = (type.GetProperty("PortraitPath", flags), type.GetMethod("GetPortraitPath", flags));
+                    CardPortraitMemberCache[type] = members;
                 }
+                if (members.PortraitPath != null) return members.PortraitPath.GetValue(model) as string;
+                if (members.GetPortraitPath != null) return members.GetPortraitPath.Invoke(model, null) as string;
             }
         }
         catch (Exception ex)

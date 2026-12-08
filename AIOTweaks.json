@@ -3,7 +3,7 @@
   "name": "AIOTweaks",
   "author": "AIOTweaks Team",
   "description": "All-in-one tweaks, cheats, and sandbox menu for Slay the Spire 2.",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "min_game_version": "0.1.0",
   "dependencies": [
     {

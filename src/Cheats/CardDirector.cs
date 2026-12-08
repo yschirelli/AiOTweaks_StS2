@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -87,33 +89,24 @@ public static class CardDirector
         }
 
         var ench = GameHelper.CreateEnchantment(canonical, amount);
-        if (ench != null)
+        if (ench == null)
         {
-            try
-            {
-                _ = CardCmd.Enchant(ench, target, amount);
-            }
-            catch
-            {
-                target.EnchantInternal(ench, amount);
-                ench.ModifyCard();
-                target.FinalizeUpgradeInternal();
-            }
+            ModLogger.Warn($"ApplyEnchantmentToSingleCard: Could not instantiate enchantment '{canonical.GetType().Name}'.");
+            return;
         }
-        else
+
+        try
         {
-            target.EnchantInternal(canonical, amount);
-            canonical.ModifyCard();
+            _ = CardCmd.Enchant(ench, target, amount);
+        }
+        catch
+        {
+            target.EnchantInternal(ench, amount);
+            ench.ModifyCard();
             target.FinalizeUpgradeInternal();
         }
 
-        if (target.Enchantment != null)
-        {
-            target.Enchantment.Amount = (int)amount;
-            try { target.Enchantment.ModifyCard(); } catch { }
-            try { target.FinalizeUpgradeInternal(); } catch { }
-            try { target.DynamicVars?.RecalculateForUpgradeOrEnchant(); } catch { }
-        }
+        try { target.DynamicVars?.RecalculateForUpgradeOrEnchant(); } catch { }
     }
 
     /// <summary>
@@ -132,18 +125,26 @@ public static class CardDirector
         if (cardId.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
             ModLogger.Verbose("CardDirector", "AddCardToDeck: Batch adding all available cards to deck...");
+            var player = GameHelper.GetActivePlayer();
             var allCards = GameHelper.GetAllCardIds();
             foreach (var c in allCards)
             {
-                AddCardToDeck(c, upgraded);
+                AddCardToDeckInternal(c, upgraded, player, notify: false);
             }
+            player?.Deck?.InvokeContentsChanged();
+            player?.Deck?.InvokeCardAddFinished();
+            player?.PlayerCombatState?.DrawPile?.InvokeContentsChanged();
             OnDeckChanged?.Invoke();
             return true;
         }
 
+        return AddCardToDeckInternal(cardId, upgraded, GameHelper.GetActivePlayer(), notify: true);
+    }
+
+    private static bool AddCardToDeckInternal(string cardId, bool upgraded, Player? player, bool notify)
+    {
         try
         {
-            var player = GameHelper.GetActivePlayer();
             var canonical = GameHelper.FindCanonicalCardModel(cardId);
             ModLogger.Verbose("CardDirector", $"Player resolved: {player != null}, Canonical model resolved: {canonical?.GetType().Name ?? "null"}");
 
@@ -168,8 +169,11 @@ public static class CardDirector
                     if (player.Deck != null)
                     {
                         player.Deck.AddInternal(newCard, -1, false);
-                        player.Deck.InvokeContentsChanged();
-                        player.Deck.InvokeCardAddFinished();
+                        if (notify)
+                        {
+                            player.Deck.InvokeContentsChanged();
+                            player.Deck.InvokeCardAddFinished();
+                        }
                         ModLogger.Info($"Card '{canonical.GetType().Name}' (Upgraded: {newCard.IsUpgraded}) added directly to Master Deck. (Deck count: {player.Deck.Cards.Count})");
                     }
 
@@ -193,8 +197,11 @@ public static class CardDirector
                                 catch
                                 {
                                     player.PlayerCombatState.DrawPile.AddInternal(combatCard, -1, false);
-                                    player.PlayerCombatState.DrawPile.InvokeContentsChanged();
-                                    player.PlayerCombatState.DrawPile.InvokeCardAddFinished();
+                                    if (notify)
+                                    {
+                                        player.PlayerCombatState.DrawPile.InvokeContentsChanged();
+                                        player.PlayerCombatState.DrawPile.InvokeCardAddFinished();
+                                    }
                                 }
 
                                 ModLogger.Debug($"Card '{canonical.GetType().Name}' also added to active Combat Draw Pile. (DrawPile count: {player.PlayerCombatState.DrawPile.Cards.Count})");
@@ -206,7 +213,7 @@ public static class CardDirector
                         }
                     }
 
-                    OnDeckChanged?.Invoke();
+                    if (notify) OnDeckChanged?.Invoke();
                     return true;
                 }
             }
@@ -216,7 +223,7 @@ public static class CardDirector
             GameHelper.ExecuteConsoleCommand(cmd);
 
             ModLogger.Info($"Card '{cardId}' (Upgraded: {upgraded}) dispatched via DevConsole fallback.");
-            OnDeckChanged?.Invoke();
+            if (notify) OnDeckChanged?.Invoke();
             return true;
         }
         catch (Exception ex)
@@ -241,18 +248,24 @@ public static class CardDirector
         if (cardId.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
             ModLogger.Verbose("CardDirector", "SpawnCardInHand: Batch spawning all cards into hand...");
+            var player = GameHelper.GetActivePlayer();
             var allCards = GameHelper.GetAllCardIds();
             foreach (var c in allCards)
             {
-                SpawnCardInHand(c, costOverride);
+                SpawnCardInHandInternal(c, costOverride, player, notify: false);
             }
+            player?.PlayerCombatState?.Hand?.InvokeContentsChanged();
             OnDeckChanged?.Invoke();
             return true;
         }
 
+        return SpawnCardInHandInternal(cardId, costOverride, GameHelper.GetActivePlayer(), notify: true);
+    }
+
+    private static bool SpawnCardInHandInternal(string cardId, int costOverride, Player? player, bool notify)
+    {
         try
         {
-            var player = GameHelper.GetActivePlayer();
             if (player?.PlayerCombatState?.Hand != null)
             {
                 var canonical = GameHelper.FindCanonicalCardModel(cardId);
@@ -279,12 +292,15 @@ public static class CardDirector
                         {
                             ModLogger.Warn($"CardPileCmd.Add notice: {ex.Message}");
                             player.PlayerCombatState.Hand.AddInternal(handCard, -1, false);
-                            player.PlayerCombatState.Hand.InvokeContentsChanged();
-                            player.PlayerCombatState.Hand.InvokeCardAddFinished();
+                            if (notify)
+                            {
+                                player.PlayerCombatState.Hand.InvokeContentsChanged();
+                                player.PlayerCombatState.Hand.InvokeCardAddFinished();
+                            }
                         }
 
                         ModLogger.Info($"Card '{canonical.GetType().Name}' spawned directly into Hand. (Hand count: {player.PlayerCombatState.Hand.Cards.Count})");
-                        OnDeckChanged?.Invoke();
+                        if (notify) OnDeckChanged?.Invoke();
                         return true;
                     }
                 }
@@ -293,7 +309,7 @@ public static class CardDirector
             ModLogger.Verbose("CardDirector", $"Player combat hand not ready; dispatching DevConsole command 'card {cardId}'");
             GameHelper.ExecuteConsoleCommand($"card {cardId}");
             ModLogger.Info($"Spawn card requested for '{cardId}' via DevConsole fallback.");
-            OnDeckChanged?.Invoke();
+            if (notify) OnDeckChanged?.Invoke();
             return true;
         }
         catch (Exception ex)
@@ -308,6 +324,11 @@ public static class CardDirector
     /// </summary>
     public static bool RemoveCard(MegaCrit.Sts2.Core.Models.CardModel card)
     {
+        return RemoveCardInternal(card, GameHelper.GetActivePlayer(), notify: true);
+    }
+
+    private static bool RemoveCardInternal(MegaCrit.Sts2.Core.Models.CardModel card, Player? player, bool notify)
+    {
         if (card == null)
         {
             ModLogger.Verbose("CardDirector", "RemoveCard: card argument is null.");
@@ -317,17 +338,25 @@ public static class CardDirector
         ModLogger.Verbose("CardDirector", $"RemoveCard called for instance: {cardTypeName} (IsUpgraded={card.IsUpgraded}, Pile={card.Pile?.Type})");
         try
         {
-            var player = GameHelper.GetActivePlayer();
             bool removed = false;
 
-            if (card.Pile != null)
+            // Capture matching combat cards and hand state BEFORE mutating any pile
+            List<(CardModel Card, bool WasInHand)>? combatMatches = null;
+            if (player?.PlayerCombatState != null)
             {
-                var pile = card.Pile;
-                ModLogger.Verbose("CardDirector", $"Removing card from host pile ({pile.Type})...");
-                pile.RemoveInternal(card, false);
-                pile.InvokeContentsChanged();
-                pile.InvokeCardRemoveFinished();
-                removed = true;
+                var handPile = player.PlayerCombatState.Hand;
+                combatMatches = player.PlayerCombatState.AllPiles
+                    .Where(p => p?.Cards != null)
+                    .SelectMany(p => p.Cards)
+                    .Where(c => c != null && (
+                        c == card ||
+                        (card.DeckVersion != null && c.DeckVersion == card.DeckVersion) ||
+                        c.DeckVersion == card ||
+                        c.CloneOf == card
+                    ))
+                    .Distinct()
+                    .Select(c => (Card: c, WasInHand: c.Pile == handPile))
+                    .ToList();
             }
 
             if (player?.Deck != null)
@@ -336,35 +365,43 @@ public static class CardDirector
                 {
                     ModLogger.Verbose("CardDirector", "Removing card instance directly from Player.Deck...");
                     player.Deck.RemoveInternal(card, false);
-                    player.Deck.InvokeContentsChanged();
-                    player.Deck.InvokeCardRemoveFinished();
+                    if (notify)
+                    {
+                        player.Deck.InvokeContentsChanged();
+                        player.Deck.InvokeCardRemoveFinished();
+                    }
                     removed = true;
                 }
                 else if (card.DeckVersion != null && player.Deck.Cards.Contains(card.DeckVersion))
                 {
                     ModLogger.Verbose("CardDirector", $"Removing corresponding master deck card for combat clone: {card.DeckVersion.GetType().Name}");
                     player.Deck.RemoveInternal(card.DeckVersion, false);
-                    player.Deck.InvokeContentsChanged();
-                    player.Deck.InvokeCardRemoveFinished();
+                    if (notify)
+                    {
+                        player.Deck.InvokeContentsChanged();
+                        player.Deck.InvokeCardRemoveFinished();
+                    }
                     removed = true;
                 }
             }
 
-            if (player?.PlayerCombatState != null)
+            if (!removed && card.Pile != null && (combatMatches == null || !combatMatches.Any(m => m.Card == card)))
             {
-                var combatMatches = player.PlayerCombatState.AllPiles
-                    .Where(p => p?.Cards != null)
-                    .SelectMany(p => p.Cards)
-                    .Where(c => c != null && (
-                        c == card || 
-                        (card.DeckVersion != null && c.DeckVersion == card.DeckVersion) ||
-                        c.DeckVersion == card || 
-                        c.CloneOf == card
-                    ))
-                    .Distinct()
-                    .ToList();
+                var pile = card.Pile;
+                ModLogger.Verbose("CardDirector", $"Removing card from host pile ({pile.Type})...");
+                pile.RemoveInternal(card, false);
+                if (notify)
+                {
+                    pile.InvokeContentsChanged();
+                    pile.InvokeCardRemoveFinished();
+                }
+                removed = true;
+            }
 
-                foreach (var combatCard in combatMatches)
+            if (combatMatches != null)
+            {
+                bool anyHandRemoved = false;
+                foreach (var (combatCard, wasInHand) in combatMatches)
                 {
                     ModLogger.Verbose("CardDirector", $"Removing matching combat card ({combatCard.GetType().Name}) from pile {combatCard.Pile?.Type}...");
                     try
@@ -376,20 +413,27 @@ public static class CardDirector
                     {
                         var cp = combatCard.Pile;
                         cp?.RemoveInternal(combatCard, false);
-                        cp?.InvokeContentsChanged();
-                        cp?.InvokeCardRemoveFinished();
+                        if (notify)
+                        {
+                            cp?.InvokeContentsChanged();
+                            cp?.InvokeCardRemoveFinished();
+                        }
                         removed = true;
                     }
 
-                    if (NPlayerHand.Instance != null && combatCard.Pile == player.PlayerCombatState.Hand)
+                    if (wasInHand && NPlayerHand.Instance != null)
                     {
                         try
                         {
                             NPlayerHand.Instance.Remove(combatCard);
-                            NPlayerHand.Instance.ForceRefreshCardIndices();
+                            anyHandRemoved = true;
                         }
                         catch { }
                     }
+                }
+                if (anyHandRemoved && NPlayerHand.Instance != null)
+                {
+                    try { NPlayerHand.Instance.ForceRefreshCardIndices(); } catch { }
                 }
             }
 
@@ -403,7 +447,7 @@ public static class CardDirector
             if (removed)
             {
                 ModLogger.Info($"Card '{cardTypeName}' successfully removed from player deck and combat piles.");
-                OnDeckChanged?.Invoke();
+                if (notify) OnDeckChanged?.Invoke();
                 return true;
             }
 
@@ -437,7 +481,9 @@ public static class CardDirector
                 var allCards = player.Deck.Cards.ToList();
                 foreach (var card in allCards)
                 {
-                    RemoveCard(card);
+                    if (card == null) continue;
+                    player.Deck.RemoveInternal(card, false);
+                    try { card.RemoveFromState(); } catch { }
                     anyRemoved = true;
                 }
                 player.Deck.InvokeContentsChanged();
@@ -446,23 +492,22 @@ public static class CardDirector
 
             if (player?.PlayerCombatState != null)
             {
+                var remainingCombat = new List<(CardModel Card, CardPile Pile)>();
                 foreach (var pile in player.PlayerCombatState.AllPiles)
                 {
                     if (pile?.Cards != null)
                     {
-                        var pileCards = pile.Cards.ToList();
-                        foreach (var c in pileCards)
+                        foreach (var c in pile.Cards.ToList())
                         {
-                            try { _ = CardPileCmd.RemoveFromCombat(c, true); } catch { pile.RemoveInternal(c, false); }
+                            remainingCombat.Add((c, pile));
                             anyRemoved = true;
                         }
-                        pile.InvokeContentsChanged();
                     }
                 }
-                if (NPlayerHand.Instance != null)
+
+                if (remainingCombat.Count > 0)
                 {
-                    NPlayerHand.Instance.CancelAllCardPlay();
-                    NPlayerHand.Instance.ForceRefreshCardIndices();
+                    TaskHelper.RunSafely(RemoveAllCombatCardsAsync(remainingCombat));
                 }
             }
 
@@ -491,6 +536,38 @@ public static class CardDirector
             ModLogger.Error($"Failed to remove card '{cardId}' from deck", ex);
             return false;
         }
+    }
+
+    private static async Task RemoveAllCombatCardsAsync(List<(CardModel Card, CardPile Pile)> entries)
+    {
+        var touchedPiles = new HashSet<CardPile>();
+        foreach (var (c, pile) in entries)
+        {
+            if (c.Pile == null) continue;
+            touchedPiles.Add(pile);
+            try
+            {
+                await CardPileCmd.RemoveFromCombat(c, true);
+            }
+            catch
+            {
+                pile.RemoveInternal(c, false);
+            }
+        }
+        foreach (var pile in touchedPiles)
+        {
+            try { pile.InvokeContentsChanged(); } catch { }
+        }
+        if (NPlayerHand.Instance != null)
+        {
+            try
+            {
+                NPlayerHand.Instance.CancelAllCardPlay();
+                NPlayerHand.Instance.ForceRefreshCardIndices();
+            }
+            catch { }
+        }
+        OnDeckChanged?.Invoke();
     }
 
     /// <summary>
@@ -982,6 +1059,7 @@ public static class CardDirector
             }
 
             int upgraded = 0;
+            var upgradedDeckCards = new HashSet<CardModel>();
             foreach (var card in player.Deck.Cards.ToList())
             {
                 if (card != null && !card.IsUpgraded && card.CurrentUpgradeLevel < card.MaxUpgradeLevel)
@@ -989,19 +1067,37 @@ public static class CardDirector
                     try
                     {
                         card.UpgradeInternal();
-                        SyncLinkedCards(card, linked =>
-                        {
-                            if (!linked.IsUpgraded && linked.CurrentUpgradeLevel < linked.MaxUpgradeLevel)
-                            {
-                                linked.UpgradeInternal();
-                            }
-                        });
+                        upgradedDeckCards.Add(card);
                         upgraded++;
                     }
                     catch (Exception ex)
                     {
                         ModLogger.Debug($"Skipped upgrading '{card.GetType().Name}': {ex.Message}");
                     }
+                }
+            }
+
+            if (upgradedDeckCards.Count > 0 && player.PlayerCombatState?.AllCards != null)
+            {
+                var touchedPiles = new HashSet<CardPile>();
+                foreach (var combatCard in player.PlayerCombatState.AllCards)
+                {
+                    if (combatCard == null) continue;
+                    bool linked = (combatCard.DeckVersion != null && upgradedDeckCards.Contains(combatCard.DeckVersion)) ||
+                                  (combatCard.CloneOf != null && upgradedDeckCards.Contains(combatCard.CloneOf));
+                    if (linked && !combatCard.IsUpgraded && combatCard.CurrentUpgradeLevel < combatCard.MaxUpgradeLevel)
+                    {
+                        try
+                        {
+                            combatCard.UpgradeInternal();
+                            if (combatCard.Pile != null) touchedPiles.Add(combatCard.Pile);
+                        }
+                        catch { }
+                    }
+                }
+                foreach (var pile in touchedPiles)
+                {
+                    try { pile.InvokeContentsChanged(); } catch { }
                 }
             }
 
@@ -1143,7 +1239,7 @@ public static class CardDirector
             }
             if (source.Enchantment != null)
             {
-                try { ApplyEnchantmentToSingleCard(clone, source.Enchantment, source.Enchantment.Amount); } catch { }
+                try { ApplyEnchantmentToSingleCard(clone, source.Enchantment.CanonicalInstance ?? source.Enchantment, source.Enchantment.Amount); } catch { }
             }
         }
         return clone;

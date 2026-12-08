@@ -39,17 +39,7 @@ public static class PotionDirector
             var player = GameHelper.GetActivePlayer();
             if (player != null)
             {
-                int added = 0;
-                foreach (var info in allPotions)
-                {
-                    if (!player.HasOpenPotionSlots) break;
-                    if (AddPotion(info.TypeName))
-                    {
-                        added++;
-                    }
-                }
-                ModLogger.Info($"Batch procured {added} potions to fill player inventory.");
-                OnPotionsChanged?.Invoke();
+                TaskHelper.RunSafely(ProcureAllPotionsAsync(allPotions, player));
                 return true;
             }
             return false;
@@ -114,6 +104,39 @@ public static class PotionDirector
         {
             ModLogger.Warn($"Potion '{displayName}' could not be added (no open slots or procurement rejected).");
         }
+    }
+
+    private static async Task ProcureAllPotionsAsync(IReadOnlyList<GameHelper.PotionInfo> allPotions, Player player)
+    {
+        int added = 0;
+        foreach (var info in allPotions)
+        {
+            if (!player.HasOpenPotionSlots) break;
+            var canonical = info.CanonicalInstance ?? GameHelper.FindCanonicalPotionModel(info.TypeName);
+            var mutable = canonical?.ToMutable();
+            if (mutable == null) continue;
+
+            try
+            {
+                await PotionCmd.TryToProcure(mutable, player, -1);
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Warn($"PotionCmd.TryToProcure failed for '{info.TypeName}': {ex.Message}; attempting direct fallback.");
+            }
+
+            if (player.GetPotionSlotIndex(mutable) == -1 && player.HasOpenPotionSlots)
+            {
+                player.AddPotionInternal(mutable, -1, false);
+            }
+
+            if (player.GetPotionSlotIndex(mutable) != -1)
+            {
+                added++;
+            }
+        }
+        ModLogger.Info($"Batch procured {added} potions to fill player inventory.");
+        OnPotionsChanged?.Invoke();
     }
 
     /// <summary>

@@ -60,22 +60,25 @@ public static class RunDiagnosticLogger
                 string fileName = $"aiotweaks_run_{SanitizeFileName(charName)}_{SanitizeFileName(stringSeed)}_{timestamp}.log";
                 _currentRunLogPath = Path.Combine(logsDir, fileName);
 
+                string header = BuildRunHeader(runState, snapshot, config, charName, stringSeed, numericSeed, _currentRunLogPath);
+
                 var fs = new FileStream(_currentRunLogPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
                 _currentRunWriter = new StreamWriter(fs, Encoding.UTF8) { AutoFlush = true };
+                _currentRunWriter.WriteLine(header);
                 _isRunActive = true;
 
                 ModLogger.OnLogged += OnGlobalModLogged;
-
-                string header = BuildRunHeader(runState, snapshot, config, charName, stringSeed, numericSeed, _currentRunLogPath);
-                _currentRunWriter.WriteLine(header);
 
                 ModLogger.Info($"[RunDiagnosticLogger] Per-run log session started: {_currentRunLogPath}");
             }
             catch (Exception ex)
             {
                 ModLogger.Warn($"[RunDiagnosticLogger] Failed to start run diagnostic log: {ex.Message}");
+                ModLogger.OnLogged -= OnGlobalModLogged;
+                try { _currentRunWriter?.Dispose(); } catch { }
                 _isRunActive = false;
                 _currentRunWriter = null;
+                _currentRunLogPath = null;
             }
         }
     }
@@ -128,6 +131,7 @@ public static class RunDiagnosticLogger
 
         lock (_fileLock)
         {
+            if (!_isRunActive || _currentRunWriter == null) return;
             try
             {
                 string timestamp = DateTime.Now.ToString("HH:mm:ss.fff");
@@ -145,6 +149,7 @@ public static class RunDiagnosticLogger
 
         lock (_fileLock)
         {
+            if (!_isRunActive || _currentRunWriter == null) return;
             try
             {
                 _currentRunWriter.WriteLine(formattedMessage);

@@ -427,7 +427,8 @@ public static class RunSaveContinuityHooks
         {
             try
             {
-                ForceDeleteCurrentRunSaves();
+                bool isMultiplayer = MapGenerationHooks.GetRunState(RunManager.Instance)?.Players?.Count > 1;
+                ForceDeleteCurrentRunSaves(multiplayer: isMultiplayer);
                 RunTweaksSaveManager.ClearActiveRun("PopupYesButtonPressed");
             }
             catch { }
@@ -437,17 +438,6 @@ public static class RunSaveContinuityHooks
     [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Nodes.Screens.MainMenu.NMainMenu), nameof(MegaCrit.Sts2.Core.Nodes.Screens.MainMenu.NMainMenu.AbandonRun))]
     public static class NMainMenuAbandonRunPatch
     {
-        [HarmonyPrefix]
-        public static void Prefix(MegaCrit.Sts2.Core.Nodes.Screens.MainMenu.NMainMenu __instance)
-        {
-            try
-            {
-                ForceDeleteCurrentRunSaves();
-                RunTweaksSaveManager.ClearActiveRun("AbandonRun_Prefix");
-            }
-            catch { }
-        }
-
         [HarmonyPostfix]
         public static void Postfix(MegaCrit.Sts2.Core.Nodes.Screens.MainMenu.NMainMenu __instance)
         {

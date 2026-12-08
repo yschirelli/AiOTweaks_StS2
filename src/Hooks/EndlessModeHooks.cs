@@ -430,6 +430,8 @@ public static class EndlessModeHooks
 
     public static void RescueBossRoomProceed()
     {
+        if (RuntimeStateManager.CurrentEndlessLoopCount <= 0) return;
+
         try
         {
             var runManager = RunManager.Instance;
@@ -458,22 +460,24 @@ public static class EndlessModeHooks
                 return;
             }
 
+            bool wasStuck = false;
             if (runManager.ActChangeSynchronizer != null && ActChangeSyncLastActField != null)
             {
                 int lastAct = (int)(ActChangeSyncLastActField.GetValue(runManager.ActChangeSynchronizer) ?? -1);
-                if (lastAct >= runState.CurrentActIndex)
+                if (lastAct > runState.CurrentActIndex)
                 {
                     ActChangeSyncLastActField.SetValue(runManager.ActChangeSynchronizer, -1);
+                    wasStuck = true;
                     ModLogger.Debug($"RescueBossRoomProceed: Reset _lastTransitioningActIndex from {lastAct} to -1.");
                 }
             }
 
-            var rewardsScreen = NOverlayStack.Instance?.Peek() as NRewardsScreen;
-            if (rewardsScreen != null && GodotObject.IsInstanceValid(rewardsScreen))
+            var topOverlay = NOverlayStack.Instance?.Peek();
+            if (topOverlay is NRewardsScreen rewardsScreen && GodotObject.IsInstanceValid(rewardsScreen))
             {
                 var proceedBtn = RewardsProceedButtonField?.GetValue(rewardsScreen) as NProceedButton;
 
-                if (proceedBtn != null && GodotObject.IsInstanceValid(proceedBtn))
+                if (proceedBtn != null && GodotObject.IsInstanceValid(proceedBtn) && wasStuck)
                 {
                     bool isForeverDisabled = (bool)(RewardsDisableProceedField?.GetValue(rewardsScreen) ?? false);
                     if (isForeverDisabled || !proceedBtn.IsEnabled)
@@ -487,6 +491,9 @@ public static class EndlessModeHooks
                 }
                 return;
             }
+
+            // Do not expose background combat Proceed button behind reward/relic/card overlays
+            if (topOverlay != null) return;
 
             var combatRoom = NCombatRoom.Instance;
             if (combatRoom != null && GodotObject.IsInstanceValid(combatRoom))
@@ -642,12 +649,14 @@ public static class EndlessModeHooks
         [HarmonyPrefix]
         public static void Prefix(ActChangeSynchronizer __instance, int actIndex)
         {
+            if (RuntimeStateManager.CurrentEndlessLoopCount <= 0) return;
+
             try
             {
                 if (ActChangeSyncLastActField != null)
                 {
                     int lastAct = (int)(ActChangeSyncLastActField.GetValue(__instance) ?? -1);
-                    if (lastAct >= actIndex)
+                    if (lastAct > actIndex)
                     {
                         ModLogger.Debug($"ActChangeSynchronizerOnPlayerReadyPatch: Resetting _lastTransitioningActIndex from {lastAct} to -1 for actIndex={actIndex} (Endless Mode).");
                         ActChangeSyncLastActField.SetValue(__instance, -1);
