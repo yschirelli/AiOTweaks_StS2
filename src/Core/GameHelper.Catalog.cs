@@ -1270,7 +1270,13 @@ public static partial class GameHelper
         if (ev == null) return "";
         try
         {
-            string initDesc = FormatEventLocString(ev.InitialDescription, ev);
+            // Canonical events (Owner == null) crash in AncientEventModel/WuppyInTrouble InitialDescription when a run is in progress.
+            MegaCrit.Sts2.Core.Localization.LocString? initLoc = ev.Owner != null
+                ? ev.InitialDescription
+                : (!string.IsNullOrEmpty(ev.Id.Entry)
+                    ? new MegaCrit.Sts2.Core.Localization.LocString(ev.LocTable, $"{ev.Id.Entry}.pages.INITIAL.description")
+                    : null);
+            string initDesc = FormatEventLocString(initLoc, ev);
             if (!string.IsNullOrWhiteSpace(initDesc)) return initDesc;
 
             string desc = FormatEventLocString(ev.Description, ev);
@@ -1278,6 +1284,11 @@ public static partial class GameHelper
 
             foreach (var prop in ev.GetType().GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
             {
+                if (prop.Name.Equals("InitialDescription", StringComparison.OrdinalIgnoreCase) ||
+                    prop.Name.Equals("Description", StringComparison.OrdinalIgnoreCase) ||
+                    prop.GetIndexParameters().Length > 0)
+                    continue;
+
                 if (prop.Name.Contains("Desc", StringComparison.OrdinalIgnoreCase) ||
                     prop.Name.Contains("Text", StringComparison.OrdinalIgnoreCase) ||
                     prop.Name.Contains("Story", StringComparison.OrdinalIgnoreCase))
@@ -1377,7 +1388,7 @@ public static partial class GameHelper
                     {
                         var optionsProp = ev.GetType().GetProperty("CurrentOptions", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
                         var options = optionsProp?.GetValue(ev) as System.Collections.IEnumerable;
-                        if (options == null)
+                        if (options == null && ev.Owner != null)
                         {
                             var genMethod = ev.GetType().GetMethod("GenerateInitialOptions", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
                             options = genMethod?.Invoke(ev, null) as System.Collections.IEnumerable;

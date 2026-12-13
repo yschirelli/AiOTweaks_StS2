@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using AIOTweaks.Core;
@@ -148,6 +149,41 @@ public static class RelicDirector
             ModLogger.Error($"Failed to remove relic '{relicId}'", ex);
             return false;
         }
+    }
+
+    public static int AddRelics(IReadOnlyList<string> relicIds, int counter = 0)
+    {
+        if (relicIds == null || relicIds.Count == 0) return 0;
+        var player = GameHelper.GetActivePlayer();
+        if (player == null)
+        {
+            ModLogger.Warn("No active player run detected; cannot add selected relics.");
+            return 0;
+        }
+
+        var validIds = relicIds.Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
+        if (validIds.Count == 0) return 0;
+
+        TaskHelper.RunSafely(ObtainAllRelicsAsync(validIds, player, counter));
+        return validIds.Count;
+    }
+
+    public static int RemoveRelics(IReadOnlyList<RelicModel> relics)
+    {
+        if (relics == null || relics.Count == 0) return 0;
+        var player = GameHelper.GetActivePlayer();
+        if (player?.Relics == null)
+        {
+            ModLogger.Warn("Cannot remove selected relics: no active player relics found.");
+            return 0;
+        }
+
+        var owned = new HashSet<RelicModel>(player.Relics);
+        var toRemove = relics.Where(r => r != null && owned.Contains(r)).Distinct().ToList();
+        if (toRemove.Count == 0) return 0;
+
+        TaskHelper.RunSafely(RemoveAllRelicsAsync(toRemove));
+        return toRemove.Count;
     }
 
     private static async Task ObtainRelicAsync(RelicModel relicInstance, Player player, string resName)

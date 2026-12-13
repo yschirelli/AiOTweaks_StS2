@@ -18,6 +18,12 @@ public partial class ModSettingsDialog : CanvasLayer
     private TabContainer? _cardsSubTabs;
     private Action? _syncDefaultCardPoolFilter;
     private bool _hasUserEditedPoolFilter = false;
+    private Button? _addSelectedCardsBtn;
+    private Button? _addSelectedToHandBtn;
+    private readonly Dictionary<string, HashSet<MegaCrit.Sts2.Core.Models.CardModel>> _selectedPileCards = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<MegaCrit.Sts2.Core.Models.CardModel>> _currentPileCards = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<MegaCrit.Sts2.Core.Models.CardModel, (CheckBox Check, StyleBoxFlat Style, Color DefaultBorder)>> _pileTileWidgets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Action> _updatePileSelectionButtons = new(StringComparer.OrdinalIgnoreCase);
 
     private Control BuildCardsTab()
     {
@@ -29,10 +35,10 @@ public partial class ModSettingsDialog : CanvasLayer
 
         subTabs.AddChild(BuildAvailableCardsSubTab());
         subTabs.AddChild(BuildDeckSubTab());
-        subTabs.AddChild(BuildCombatPileSubTab("Hand", "Combat Hand:", new Color(0.4f, 0.9f, 1f), out _handTitleLabel, out _handGrid));
-        subTabs.AddChild(BuildCombatPileSubTab("Draw", "Draw Pile:", new Color(1f, 0.9f, 0.4f), out _drawTitleLabel, out _drawGrid));
-        subTabs.AddChild(BuildCombatPileSubTab("Discard", "Discard Pile:", new Color(1f, 0.4f, 0.4f), out _discardTitleLabel, out _discardGrid));
-        subTabs.AddChild(BuildCombatPileSubTab("Exhaust", "Exhaust Pile:", new Color(0.85f, 0.5f, 1f), out _exhaustTitleLabel, out _exhaustGrid));
+        subTabs.AddChild(BuildCombatPileSubTab("hand", "Hand", "Combat Hand:", new Color(0.4f, 0.9f, 1f), out _handTitleLabel, out _handGrid));
+        subTabs.AddChild(BuildCombatPileSubTab("draw", "Draw", "Draw Pile:", new Color(1f, 0.9f, 0.4f), out _drawTitleLabel, out _drawGrid));
+        subTabs.AddChild(BuildCombatPileSubTab("discard", "Discard", "Discard Pile:", new Color(1f, 0.4f, 0.4f), out _discardTitleLabel, out _discardGrid));
+        subTabs.AddChild(BuildCombatPileSubTab("exhaust", "Exhaust", "Exhaust Pile:", new Color(0.85f, 0.5f, 1f), out _exhaustTitleLabel, out _exhaustGrid));
 
         subTabs.SetTabIcon(0, ModIcons.Get("catalog", new Color(0.40f, 0.80f, 1f)));
         subTabs.SetTabIcon(1, ModIcons.Get("deck", new Color(0.45f, 0.95f, 0.55f)));
@@ -59,20 +65,115 @@ public partial class ModSettingsDialog : CanvasLayer
         root.AddThemeConstantOverride("separation", 8);
 
         var titleBox = new HBoxContainer();
+        titleBox.AddThemeConstantOverride("separation", 6);
         titleBox.AddChild(new Label { Text = "Cards:", Modulate = new Color(0.4f, 0.8f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
-        
-        var addAllBtn = new Button
+
+        static void ApplyCatalogCardBorder(StyleBoxFlat style, bool selected)
         {
-            Text = "Add All",
-            Icon = ModIcons.Get("add", new Color(0.45f, 0.95f, 0.65f))
+            style.BorderColor = selected
+                ? new Color(0.35f, 0.88f, 1f, 1f)
+                : new Color(0.28f, 0.32f, 0.45f, 0.8f);
+            style.BgColor = selected
+                ? new Color(0.14f, 0.20f, 0.28f, 0.98f)
+                : new Color(0.14f, 0.15f, 0.20f, 0.95f);
+        }
+
+        void UpdateCatalogSelectionButtons()
+        {
+            int count = _availableCardEntries.Count(e => e.SelectCheckBox?.ButtonPressed == true);
+            if (_addSelectedCardsBtn != null && GodotObject.IsInstanceValid(_addSelectedCardsBtn))
+            {
+                _addSelectedCardsBtn.Text = $"Add Selected ({count})";
+                _addSelectedCardsBtn.Disabled = count == 0;
+            }
+            if (_addSelectedToHandBtn != null && GodotObject.IsInstanceValid(_addSelectedToHandBtn))
+            {
+                _addSelectedToHandBtn.Text = $"+Hand ({count})";
+                _addSelectedToHandBtn.Disabled = count == 0 || !GameHelper.IsInCombat();
+            }
+        }
+
+        void SetCatalogEntriesChecked(bool checkOnlyVisible)
+        {
+            foreach (var entry in _availableCardEntries)
+            {
+                bool target = checkOnlyVisible ? (entry.Container.Visible ? true : entry.SelectCheckBox?.ButtonPressed == true) : false;
+                if (entry.SelectCheckBox != null && entry.SelectCheckBox.ButtonPressed != target)
+                {
+                    entry.SelectCheckBox.SetPressedNoSignal(target);
+                }
+                if (entry.CardStyle != null)
+                {
+                    ApplyCatalogCardBorder(entry.CardStyle, target);
+                }
+            }
+            UpdateCatalogSelectionButtons();
+        }
+
+        var selectAllBtn = new Button { Text = "Select All", TooltipText = "Select all currently filtered cards" };
+        selectAllBtn.Pressed += () => SetCatalogEntriesChecked(checkOnlyVisible: true);
+        titleBox.AddChild(selectAllBtn);
+
+        var unselectAllBtn = new Button { Text = "Unselect All", TooltipText = "Clear card selection" };
+        unselectAllBtn.Pressed += () => SetCatalogEntriesChecked(checkOnlyVisible: false);
+        titleBox.AddChild(unselectAllBtn);
+
+        _addSelectedCardsBtn = new Button
+        {
+            Text = "Add Selected (0)",
+            Icon = ModIcons.Get("add", new Color(0.45f, 0.95f, 0.65f)),
+            Disabled = true,
+            TooltipText = "Add all selected cards to your Master Deck (and Draw Pile in combat)"
         };
-        addAllBtn.Pressed += () => ShowConfirmModal(
-            "Add All Cards",
-            "Add one of every card to your deck?",
-            () => CardDirector.AddCardToDeck("all"),
-            confirmText: "Add All",
-            isDestructive: false);
-        titleBox.AddChild(addAllBtn);
+        _addSelectedCardsBtn.Pressed += () =>
+        {
+            var selectedIds = _availableCardEntries
+                .Where(e => e.SelectCheckBox?.ButtonPressed == true)
+                .Select(e => e.Id)
+                .ToList();
+            if (selectedIds.Count == 0) return;
+
+            void DoAdd()
+            {
+                CardDirector.AddCardsToDeck(selectedIds);
+                SetCatalogEntriesChecked(checkOnlyVisible: false);
+            }
+
+            if (selectedIds.Count > 15)
+            {
+                ShowConfirmModal(
+                    "Add Selected Cards",
+                    $"Add {selectedIds.Count} selected cards to your deck?",
+                    DoAdd,
+                    confirmText: $"Add {selectedIds.Count}",
+                    isDestructive: false);
+            }
+            else
+            {
+                DoAdd();
+            }
+        };
+        titleBox.AddChild(_addSelectedCardsBtn);
+
+        _addSelectedToHandBtn = new Button
+        {
+            Text = "+Hand (0)",
+            Icon = ModIcons.Get("hand", new Color(0.40f, 0.90f, 1f)),
+            Disabled = true,
+            TooltipText = "Spawn all selected cards directly into your combat hand (requires active combat)"
+        };
+        _addSelectedToHandBtn.Pressed += () =>
+        {
+            var selectedIds = _availableCardEntries
+                .Where(e => e.SelectCheckBox?.ButtonPressed == true)
+                .Select(e => e.Id)
+                .ToList();
+            if (selectedIds.Count == 0) return;
+            CardDirector.SpawnCardsInHand(selectedIds);
+            SetCatalogEntriesChecked(checkOnlyVisible: false);
+        };
+        titleBox.AddChild(_addSelectedToHandBtn);
+
         root.AddChild(titleBox);
 
         var filterRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -195,6 +296,20 @@ public partial class ModSettingsDialog : CanvasLayer
             var cardVbox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Pass };
             margin.AddChild(cardVbox);
 
+            var selectRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Pass };
+            var selectCb = new CheckBox
+            {
+                Text = "",
+                TooltipText = "Select card for batch add"
+            };
+            selectCb.Toggled += active =>
+            {
+                ApplyCatalogCardBorder(style, active);
+                UpdateCatalogSelectionButtons();
+            };
+            selectRow.AddChild(selectCb);
+            cardVbox.AddChild(selectRow);
+
             Texture2D? tex = canonical?.Portrait;
             if (tex == null && !string.IsNullOrEmpty(canonical?.PortraitPath))
             {
@@ -293,7 +408,11 @@ public partial class ModSettingsDialog : CanvasLayer
             string poolId = cardToPool.TryGetValue(c, out var pId) ? pId : "";
             var cardType = canonical?.Type ?? MegaCrit.Sts2.Core.Entities.Cards.CardType.Attack;
             var cardRarity = canonical?.Rarity ?? MegaCrit.Sts2.Core.Entities.Cards.CardRarity.Common;
-            var entry = new ItemEntry(c, panel, lbl, poolId, cardType, cardRarity);
+            var entry = new ItemEntry(c, panel, lbl, poolId, cardType, cardRarity)
+            {
+                SelectCheckBox = selectCb,
+                CardStyle = style
+            };
             _availableCardEntries.Add(entry);
         }
 
@@ -432,6 +551,108 @@ public partial class ModSettingsDialog : CanvasLayer
         return (button, popup, UpdateText);
     }
 
+    private HashSet<MegaCrit.Sts2.Core.Models.CardModel> GetOrCreatePileSelection(string pileKey)
+    {
+        if (!_selectedPileCards.TryGetValue(pileKey, out var set))
+        {
+            set = new HashSet<MegaCrit.Sts2.Core.Models.CardModel>();
+            _selectedPileCards[pileKey] = set;
+        }
+        return set;
+    }
+
+    private static void ApplyPileCardBorder(StyleBoxFlat style, bool selected)
+    {
+        style.BgColor = selected
+            ? new Color(0.15f, 0.22f, 0.30f, 0.98f)
+            : new Color(0.15f, 0.15f, 0.20f, 0.90f);
+        style.BorderColor = selected
+            ? new Color(0.35f, 0.88f, 1f, 1f)
+            : new Color(0.26f, 0.28f, 0.36f, 0.70f);
+    }
+
+    private void AddPileSelectionToolbarButtons(
+        HBoxContainer titleBox,
+        string pileKey,
+        string removeModalTitle,
+        Action? extraUpdate = null)
+    {
+        titleBox.AddThemeConstantOverride("separation", 6);
+        var selectedSet = GetOrCreatePileSelection(pileKey);
+
+        void ApplyBulkCheck(bool checkAll)
+        {
+            selectedSet.Clear();
+            if (checkAll && _currentPileCards.TryGetValue(pileKey, out var list))
+            {
+                foreach (var c in list)
+                {
+                    if (c != null) selectedSet.Add(c);
+                }
+            }
+
+            if (_pileTileWidgets.TryGetValue(pileKey, out var widgets))
+            {
+                foreach (var kvp in widgets)
+                {
+                    bool isChecked = selectedSet.Contains(kvp.Key);
+                    if (kvp.Value.Check != null && GodotObject.IsInstanceValid(kvp.Value.Check))
+                    {
+                        kvp.Value.Check.SetPressedNoSignal(isChecked);
+                    }
+                    if (kvp.Value.Style != null)
+                    {
+                        ApplyPileCardBorder(kvp.Value.Style, isChecked);
+                    }
+                }
+            }
+            _updatePileSelectionButtons.GetValueOrDefault(pileKey)?.Invoke();
+        }
+
+        var selectAllBtn = new Button { Text = "Select All", TooltipText = "Select all cards in this view" };
+        selectAllBtn.Pressed += () => ApplyBulkCheck(true);
+        titleBox.AddChild(selectAllBtn);
+
+        var unselectAllBtn = new Button { Text = "Unselect All", TooltipText = "Clear selection" };
+        unselectAllBtn.Pressed += () => ApplyBulkCheck(false);
+        titleBox.AddChild(unselectAllBtn);
+
+        var rmSelectedBtn = new Button
+        {
+            Text = "Remove Selected (0)",
+            Icon = ModIcons.Get("delete", new Color(1f, 0.45f, 0.45f)),
+            Disabled = true,
+            TooltipText = "Remove all checked cards"
+        };
+        rmSelectedBtn.Pressed += () =>
+        {
+            var toRemove = selectedSet.ToList();
+            if (toRemove.Count == 0) return;
+            ShowDeckConfirmation(
+                removeModalTitle,
+                $"Remove {toRemove.Count} selected card(s)?",
+                () =>
+                {
+                    CardDirector.RemoveCards(toRemove);
+                    selectedSet.Clear();
+                },
+                confirmText: $"Remove {toRemove.Count}",
+                isDestructive: true);
+        };
+        titleBox.AddChild(rmSelectedBtn);
+
+        _updatePileSelectionButtons[pileKey] = () =>
+        {
+            int count = selectedSet.Count;
+            if (GodotObject.IsInstanceValid(rmSelectedBtn))
+            {
+                rmSelectedBtn.Text = $"Remove Selected ({count})";
+                rmSelectedBtn.Disabled = count == 0;
+            }
+            extraUpdate?.Invoke();
+        };
+    }
+
     private Control BuildDeckSubTab()
     {
         var root = new VBoxContainer { Name = "Deck", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
@@ -440,32 +661,78 @@ public partial class ModSettingsDialog : CanvasLayer
         var titleBox = new HBoxContainer();
         _deckTitleLabel = new Label { Text = "Current Deck:", Modulate = new Color(0.4f, 1f, 0.4f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         titleBox.AddChild(_deckTitleLabel);
-        
-        var rmAllBtn = new Button
-        {
-            Text = "Remove All",
-            Icon = ModIcons.Get("delete", new Color(1f, 0.45f, 0.45f))
-        };
-        rmAllBtn.Pressed += () => ShowDeckConfirmation(
-            "Remove All Cards",
-            "Remove all cards from your deck?",
-            () => CardDirector.RemoveCardFromDeck("all"),
-            confirmText: "Remove All",
-            isDestructive: true);
-        titleBox.AddChild(rmAllBtn);
 
         var upgradeAllBtn = new Button
         {
             Text = "Upgrade All",
-            Icon = ModIcons.Get("upgrade", new Color(0.45f, 0.95f, 0.55f))
+            Icon = ModIcons.Get("upgrade", new Color(0.45f, 0.95f, 0.55f)),
+            TooltipText = "Upgrade selected cards (+1), or all deck cards if none are selected"
         };
-        upgradeAllBtn.Pressed += () => ShowDeckConfirmation(
-            "Upgrade All",
-            "Upgrade all upgradable cards in your deck?",
-            () => CardDirector.UpgradeAllCardsInDeck(),
-            confirmText: "Upgrade All",
-            isDestructive: false);
+        var downgradeAllBtn = new Button
+        {
+            Text = "Downgrade All",
+            Icon = ModIcons.Get("discard", new Color(1f, 0.72f, 0.35f)),
+            TooltipText = "Downgrade selected cards (-1), or all upgraded deck cards if none are selected"
+        };
+
+        AddPileSelectionToolbarButtons(titleBox, "deck", "Remove Selected Cards", () =>
+        {
+            var selected = GetOrCreatePileSelection("deck");
+            _currentPileCards.TryGetValue("deck", out var deckList);
+            int selCount = selected.Count;
+
+            if (GodotObject.IsInstanceValid(upgradeAllBtn))
+            {
+                upgradeAllBtn.Text = selCount > 0 ? $"Upgrade ({selCount})" : "Upgrade All";
+                upgradeAllBtn.Disabled = selCount == 0 && (deckList == null || deckList.Count == 0);
+            }
+            if (GodotObject.IsInstanceValid(downgradeAllBtn))
+            {
+                downgradeAllBtn.Text = selCount > 0 ? $"Downgrade ({selCount})" : "Downgrade All";
+                bool anyCanDowngrade = selCount > 0
+                    ? selected.Any(c => c != null && c.CurrentUpgradeLevel > 0)
+                    : (deckList != null && deckList.Any(c => c != null && c.CurrentUpgradeLevel > 0));
+                downgradeAllBtn.Disabled = !anyCanDowngrade;
+            }
+        });
+
+        upgradeAllBtn.Pressed += () =>
+        {
+            var selected = GetOrCreatePileSelection("deck").ToList();
+            if (selected.Count > 0)
+            {
+                CardDirector.UpgradeCards(selected, 1);
+            }
+            else
+            {
+                ShowDeckConfirmation(
+                    "Upgrade All",
+                    "Upgrade all cards in your deck by +1 level?",
+                    () => CardDirector.UpgradeAllCardsInDeck(1),
+                    confirmText: "Upgrade All",
+                    isDestructive: false);
+            }
+        };
         titleBox.AddChild(upgradeAllBtn);
+
+        downgradeAllBtn.Pressed += () =>
+        {
+            var selected = GetOrCreatePileSelection("deck").ToList();
+            if (selected.Count > 0)
+            {
+                CardDirector.DowngradeCards(selected, 1);
+            }
+            else
+            {
+                ShowDeckConfirmation(
+                    "Downgrade All",
+                    "Downgrade all upgraded cards in your deck by -1 level?",
+                    () => CardDirector.DowngradeAllCardsInDeck(1),
+                    confirmText: "Downgrade All",
+                    isDestructive: false);
+            }
+        };
+        titleBox.AddChild(downgradeAllBtn);
 
         var removeCursesBtn = new Button
         {
@@ -498,7 +765,7 @@ public partial class ModSettingsDialog : CanvasLayer
         return root;
     }
 
-    private Control BuildCombatPileSubTab(string tabName, string headerText, Color headerColor, out Label titleLabel, out GridContainer grid)
+    private Control BuildCombatPileSubTab(string pileKey, string tabName, string headerText, Color headerColor, out Label titleLabel, out GridContainer grid)
     {
         var root = new VBoxContainer { Name = tabName, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         root.AddThemeConstantOverride("separation", 8);
@@ -506,6 +773,9 @@ public partial class ModSettingsDialog : CanvasLayer
         var titleBox = new HBoxContainer();
         titleLabel = new Label { Text = headerText, Modulate = headerColor, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         titleBox.AddChild(titleLabel);
+
+        AddPileSelectionToolbarButtons(titleBox, pileKey, $"Remove Selected from {tabName}");
+
         var refreshBtn = new Button
         {
             Text = "Refresh",
@@ -541,6 +811,12 @@ public partial class ModSettingsDialog : CanvasLayer
         if (_drawTitleLabel != null) _drawTitleLabel.Text = inCombat ? $"Draw ({drawCards?.Count ?? 0})" : "Draw (Not in combat)";
         if (_discardTitleLabel != null) _discardTitleLabel.Text = inCombat ? $"Discard ({discardCards?.Count ?? 0})" : "Discard (Not in combat)";
         if (_exhaustTitleLabel != null) _exhaustTitleLabel.Text = inCombat ? $"Exhaust ({exhaustCards?.Count ?? 0})" : "Exhaust (Not in combat)";
+
+        if (_addSelectedToHandBtn != null && GodotObject.IsInstanceValid(_addSelectedToHandBtn))
+        {
+            int selCount = _availableCardEntries.Count(e => e.SelectCheckBox?.ButtonPressed == true);
+            _addSelectedToHandBtn.Disabled = selCount == 0 || !inCombat;
+        }
 
         switch (_cardsSubTabs?.CurrentTab ?? 0)
         {
@@ -632,8 +908,16 @@ public partial class ModSettingsDialog : CanvasLayer
         var player = GameHelper.GetActivePlayer();
         ModLogger.Verbose("ModSettingsDialog", $"RefreshGrid for {pileType}: cardsCount={cards?.Count ?? 0}, playerFound={player != null}, inCombat={GameHelper.IsInCombat()}");
 
+        var currentList = cards?.Where(c => c != null).ToList() ?? new List<MegaCrit.Sts2.Core.Models.CardModel>();
+        _currentPileCards[pileType] = currentList;
+        var selectedSet = GetOrCreatePileSelection(pileType);
+        selectedSet.IntersectWith(currentList);
+        var tileWidgets = new Dictionary<MegaCrit.Sts2.Core.Models.CardModel, (CheckBox Check, StyleBoxFlat Style, Color DefaultBorder)>();
+        _pileTileWidgets[pileType] = tileWidgets;
+
         if (player == null)
         {
+            _updatePileSelectionButtons.GetValueOrDefault(pileType)?.Invoke();
             var noticeLabel = new Label
             {
                 Text = "Start a run to view cards.",
@@ -648,6 +932,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
         if (!isDeck && !GameHelper.IsInCombat())
         {
+            _updatePileSelectionButtons.GetValueOrDefault(pileType)?.Invoke();
             var combatNotice = new Label
             {
                 Text = "Enter combat to view this pile.",
@@ -660,8 +945,9 @@ public partial class ModSettingsDialog : CanvasLayer
             return;
         }
 
-        if (cards == null || cards.Count == 0)
+        if (currentList.Count == 0)
         {
+            _updatePileSelectionButtons.GetValueOrDefault(pileType)?.Invoke();
             string emptyMsg = isDeck ? "Deck is empty." : $"{pileType} pile is empty.";
             var emptyLabel = new Label
             {
@@ -678,10 +964,8 @@ public partial class ModSettingsDialog : CanvasLayer
         var handCards = GameHelper.GetPlayerHandCards();
         bool inCombat = GameHelper.IsInCombat();
 
-        foreach (var c in cards)
+        foreach (var c in currentList)
         {
-            if (c == null) continue;
-
             string fullTooltip = GameHelper.GetCardFullTooltip(c);
 
             var panel = new FormattedTooltipPanel 
@@ -689,7 +973,19 @@ public partial class ModSettingsDialog : CanvasLayer
                 SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
                 TooltipText = fullTooltip
             };
-            var style = new StyleBoxFlat { BgColor = new Color(0.15f, 0.15f, 0.2f, 0.9f), CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8 };
+            bool isInitiallyChecked = selectedSet.Contains(c);
+            var style = new StyleBoxFlat
+            {
+                BorderWidthLeft = 1,
+                BorderWidthRight = 1,
+                BorderWidthTop = 1,
+                BorderWidthBottom = 1,
+                CornerRadiusTopLeft = 8,
+                CornerRadiusTopRight = 8,
+                CornerRadiusBottomLeft = 8,
+                CornerRadiusBottomRight = 8
+            };
+            ApplyPileCardBorder(style, isInitiallyChecked);
             panel.AddThemeStyleboxOverride("panel", style);
             
             var margin = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Pass };
@@ -701,6 +997,25 @@ public partial class ModSettingsDialog : CanvasLayer
 
             var vbox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Pass };
             margin.AddChild(vbox);
+
+            var selectRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Pass };
+            var selectCb = new CheckBox
+            {
+                Text = "",
+                ButtonPressed = isInitiallyChecked,
+                TooltipText = "Select card for batch actions"
+            };
+            var capturedCard = c;
+            selectCb.Toggled += active =>
+            {
+                if (active) selectedSet.Add(capturedCard);
+                else selectedSet.Remove(capturedCard);
+                ApplyPileCardBorder(style, active);
+                _updatePileSelectionButtons.GetValueOrDefault(pileType)?.Invoke();
+            };
+            selectRow.AddChild(selectCb);
+            vbox.AddChild(selectRow);
+            tileWidgets[c] = (selectCb, style, style.BorderColor);
             
             Texture2D? tex = c.Portrait;
             if (tex == null && !string.IsNullOrEmpty(c.PortraitPath))
@@ -742,7 +1057,7 @@ public partial class ModSettingsDialog : CanvasLayer
                         h == c || 
                         h.DeckVersion == c || 
                         h.CloneOf == c || 
-                        (h.GetType() == c.GetType() && h.IsUpgraded == c.IsUpgraded)
+                        (h.GetType() == c.GetType() && h.CurrentUpgradeLevel == c.CurrentUpgradeLevel)
                     ));
                 }
             }
@@ -865,14 +1180,26 @@ public partial class ModSettingsDialog : CanvasLayer
                 actionGrid.AddChild(handBtn);
             }
 
-            var upBtn = new Button { Text = targetCard.IsUpgraded ? "Downgrade" : "Upgrade", TooltipText = "Toggle upgrade" };
-            upBtn.Pressed += () => CardDirector.ToggleUpgradeCard(targetCard);
+            var downBtn = new Button
+            {
+                Text = "Upg -",
+                Disabled = targetCard.CurrentUpgradeLevel <= 0,
+                TooltipText = $"Downgrade -1 level (currently +{targetCard.CurrentUpgradeLevel})"
+            };
+            downBtn.Pressed += () => CardDirector.DowngradeCard(targetCard, 1);
+            var upBtn = new Button
+            {
+                Text = "Upg +",
+                TooltipText = $"Upgrade +1 level (currently +{targetCard.CurrentUpgradeLevel}, uncapped)"
+            };
+            upBtn.Pressed += () => CardDirector.UpgradeCard(targetCard, 1);
             var rmBtn = new Button { Text = "Remove", TooltipText = "Remove card" };
             rmBtn.Pressed += () => CardDirector.RemoveCard(targetCard);
-            var attrBtn = new Button { Text = "Attrs", TooltipText = "Toggle keywords" };
+            var attrBtn = new Button { Text = "Attrs", TooltipText = "Edit keywords & energy cost" };
             attrBtn.Pressed += () => ShowAttributePicker(targetCard);
             var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
             enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
+            actionGrid.AddChild(downBtn);
             actionGrid.AddChild(upBtn);
             actionGrid.AddChild(rmBtn);
             actionGrid.AddChild(attrBtn);
@@ -890,6 +1217,8 @@ public partial class ModSettingsDialog : CanvasLayer
             vbox.AddChild(actionGrid);
             grid.AddChild(panel);
         }
+
+        _updatePileSelectionButtons.GetValueOrDefault(pileType)?.Invoke();
     }
 
     private void ShowEnchantmentPicker(MegaCrit.Sts2.Core.Models.CardModel card)
@@ -1182,6 +1511,68 @@ public partial class ModSettingsDialog : CanvasLayer
         var body = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         body.AddThemeConstantOverride("separation", 10);
 
+        var costRow = new HBoxContainer();
+        costRow.AddThemeConstantOverride("separation", 8);
+        costRow.AddChild(new Label { Text = "Energy Cost:", CustomMinimumSize = new Vector2(100, 0) });
+
+        SpinBox? costSpin = null;
+        bool costEdited = false;
+        bool resetCost = false;
+        bool isXCost = card.EnergyCost?.CostsX == true;
+
+        if (isXCost || card.EnergyCost == null)
+        {
+            costRow.AddChild(new Label
+            {
+                Text = isXCost ? "X-Cost (cannot set fixed cost)" : "No energy cost",
+                Modulate = new Color(0.85f, 0.78f, 0.55f),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+            });
+        }
+        else
+        {
+            int canonicalCost = Math.Max(0, card.EnergyCost.Canonical);
+            int currentCost = Math.Max(0, card.EnergyCost.GetWithModifiers(MegaCrit.Sts2.Core.Entities.Cards.CostModifiers.None));
+            costSpin = new SpinBox
+            {
+                MinValue = 0,
+                MaxValue = 99,
+                Step = 1,
+                Value = currentCost,
+                CustomMinimumSize = new Vector2(88, 0),
+                TooltipText = $"Base energy cost (canonical: {canonicalCost}). Persists across combats and Save & Quit for this run."
+            }.MakeNumericOnly();
+            costSpin.ValueChanged += _ =>
+            {
+                costEdited = true;
+                resetCost = false;
+            };
+            costRow.AddChild(costSpin);
+
+            var resetCostBtn = new Button
+            {
+                Text = "Reset",
+                Icon = ModIcons.Get("reset", new Color(0.95f, 0.72f, 0.38f)),
+                TooltipText = $"Restore canonical energy cost ({canonicalCost}) and clear saved override"
+            };
+            resetCostBtn.Pressed += () =>
+            {
+                resetCost = true;
+                costEdited = false;
+                costSpin.SetValueNoSignal(canonicalCost);
+            };
+            costRow.AddChild(resetCostBtn);
+
+            costRow.AddChild(new Label
+            {
+                Text = $"(Canonical: {(card.EnergyCost.Canonical >= 0 ? canonicalCost.ToString() : "Unplayable")})",
+                Modulate = new Color(0.65f, 0.72f, 0.82f, 0.85f)
+            });
+        }
+
+        body.AddChild(costRow);
+        body.AddChild(new HSeparator());
+
         body.AddChild(new Label
         {
             Text = "Card Keywords:",
@@ -1332,7 +1723,7 @@ public partial class ModSettingsDialog : CanvasLayer
         OpenThemedModal(
             $"Attributes: {cardTitle}",
             new Color(0.4f, 0.9f, 1f),
-            new Vector2(580, 440),
+            new Vector2(580, 495),
             body,
             "Apply",
             () =>
@@ -1351,6 +1742,14 @@ public partial class ModSettingsDialog : CanvasLayer
                     {
                         CardDirector.RemoveKeyword(card, kw);
                     }
+                }
+                if (resetCost)
+                {
+                    CardDirector.ResetCardCost(card);
+                }
+                else if (costEdited && costSpin != null)
+                {
+                    CardDirector.SetCardBaseCost(card, (int)costSpin.Value);
                 }
                 CloseActiveModal();
             },

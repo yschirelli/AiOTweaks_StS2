@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AIOTweaks.Core;
@@ -13,6 +15,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
@@ -26,9 +29,23 @@ using MegaCrit.Sts2.Core.Runs;
 namespace AIOTweaks.Hooks;
 
 [JsonSerializable(typeof(ActiveRunTweaksSnapshot))]
+[JsonSerializable(typeof(CardCostOverrideEntry))]
+[JsonSerializable(typeof(List<CardCostOverrideEntry>))]
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNameCaseInsensitive = true)]
 internal partial class ActiveRunTweaksJsonContext : JsonSerializerContext
 {
+}
+
+public sealed class CardCostOverrideEntry
+{
+    [JsonPropertyName("deckIndex")]
+    public int DeckIndex { get; set; }
+
+    [JsonPropertyName("cardType")]
+    public string CardType { get; set; } = "";
+
+    [JsonPropertyName("cost")]
+    public int Cost { get; set; }
 }
 
 /// <summary>
@@ -58,6 +75,9 @@ public sealed class ActiveRunTweaksSnapshot
     [JsonPropertyName("preRunTweaks")]
     public PreRunTweaksConfig PreRunTweaks { get; set; } = new();
 
+    [JsonPropertyName("customCardCosts")]
+    public List<CardCostOverrideEntry> CustomCardCosts { get; set; } = new();
+
     public static PreRunTweaksConfig ClonePreRunTweaks(PreRunTweaksConfig source)
     {
         return source?.Clone() ?? new PreRunTweaksConfig();
@@ -73,6 +93,7 @@ public static class RunTweaksSaveManager
 {
     private const string SnapshotFilePrefix = "active_run_tweaks_p";
     private static readonly object FileLock = new();
+    private static readonly ConditionalWeakTable<CardModel, StrongBox<int>> CustomCardCostTable = new();
 
     private static readonly JsonSerializerOptions JsonOpts = new(ActiveRunTweaksJsonContext.Default.Options)
     {
@@ -181,6 +202,7 @@ public static class RunTweaksSaveManager
         };
 
         ActiveSnapshot = snapshot;
+        CustomCardCostTable.Clear();
         RuntimeStateManager.CurrentEndlessLoopCount = 0;
         RuntimeStateManager.FreeMapNavigationEnabled = snapshot.PreRunTweaks.FreeMapNavigation;
         PauseMenuHooks.ResetDeadRunCheckCache();
@@ -234,6 +256,7 @@ public static class RunTweaksSaveManager
             RuntimeStateManager.CurrentEndlessLoopCount = ActiveSnapshot.EndlessLoopCount;
             RuntimeStateManager.FreeMapNavigationEnabled = ActiveSnapshot.PreRunTweaks.FreeMapNavigation;
         }
+        ApplySavedCustomCardCosts(runState);
         PauseMenuHooks.ResetDeadRunCheckCache();
         EndlessModeHooks.ResetEventVisitCounts();
 
@@ -252,6 +275,7 @@ public static class RunTweaksSaveManager
 #endif
 
         ActiveSnapshot = null;
+        CustomCardCostTable.Clear();
         RuntimeStateManager.CurrentEndlessLoopCount = 0;
         RuntimeStateManager.FreeMapNavigationEnabled = false;
         EndlessModeHooks.ResetEventVisitCounts();
@@ -365,5 +389,123 @@ public static class RunTweaksSaveManager
         ActiveSnapshot.IsCustom = true;
         SaveActiveSnapshot();
         ModLogger.Debug("RunTweaksSaveManager: Marked active run snapshot as Custom due to live tweak modification.");
+    }
+
+    public static void RecordCustomCardCost(CardModel? deckCard, int cost)
+    {
+        if (deckCard == null) return;
+        int safeCost = Math.Max(0, cost);
+        if (CustomCardCostTable.TryGetValue(deckCard, out var box))
+        {
+            box.Value = safeCost;
+        }
+        else
+        {
+            CustomCardCostTable.Add(deckCard, new StrongBox<int>(safeCost));
+        }
+        SyncCustomCardCostsToSnapshot(GameHelper.GetActivePlayer(), saveToDisk: true);
+    }
+
+    public static void ClearCustomCardCost(CardModel? deckCard)
+    {
+        if (deckCard == null) return;
+        CustomCardCostTable.Remove(deckCard);
+        SyncCustomCardCostsToSnapshot(GameHelper.GetActivePlayer(), saveToDisk: true);
+    }
+
+    public static bool TryGetCustomCardCost(CardModel? card, out int cost)
+    {
+        if (card != null)
+        {
+            if (CustomCardCostTable.TryGetValue(card, out var box))
+            {
+                cost = box.Value;
+                return true;
+            }
+            if (card.DeckVersion != null && CustomCardCostTable.TryGetValue(card.DeckVersion, out var deckBox))
+            {
+                cost = deckBox.Value;
+                return true;
+            }
+        }
+        cost = 0;
+        return false;
+    }
+
+    public static void SyncCustomCardCostsToSnapshot(MegaCrit.Sts2.Core.Entities.Players.Player? player, bool saveToDisk = true)
+    {
+        if (ActiveSnapshot == null) return;
+
+        var entries = new List<CardCostOverrideEntry>();
+        var deckCards = player?.Deck?.Cards;
+        if (deckCards != null)
+        {
+            for (int i = 0; i < deckCards.Count; i++)
+            {
+                var card = deckCards[i];
+                if (card != null && CustomCardCostTable.TryGetValue(card, out var box))
+                {
+                    entries.Add(new CardCostOverrideEntry
+                    {
+                        DeckIndex = i,
+                        CardType = card.GetType().Name,
+                        Cost = box.Value
+                    });
+                }
+            }
+        }
+
+        ActiveSnapshot.CustomCardCosts = entries;
+        if (saveToDisk)
+        {
+            SaveActiveSnapshot();
+        }
+    }
+
+    private static void ApplySavedCustomCardCosts(RunState? runState)
+    {
+        CustomCardCostTable.Clear();
+        var entries = ActiveSnapshot?.CustomCardCosts;
+        if (entries == null || entries.Count == 0 || runState?.Players == null) return;
+
+        MegaCrit.Sts2.Core.Entities.Players.Player? player = null;
+        foreach (var p in runState.Players)
+        {
+            if (p != null)
+            {
+                player = p;
+                break;
+            }
+        }
+
+        var deckCards = player?.Deck?.Cards;
+        if (deckCards == null || deckCards.Count == 0) return;
+
+        foreach (var entry in entries)
+        {
+            if (entry == null || entry.DeckIndex < 0 || entry.DeckIndex >= deckCards.Count) continue;
+            var card = deckCards[entry.DeckIndex];
+            if (card == null || !card.GetType().Name.Equals(entry.CardType, StringComparison.OrdinalIgnoreCase)) continue;
+            if (card.EnergyCost == null || card.EnergyCost.CostsX) continue;
+
+            int safeCost = Math.Max(0, entry.Cost);
+            try
+            {
+                card.EnergyCost.SetCustomBaseCost(safeCost);
+                CustomCardCostTable.AddOrUpdate(card, new StrongBox<int>(safeCost));
+            }
+            catch { }
+        }
+
+        if (player?.PlayerCombatState?.AllCards != null)
+        {
+            foreach (var combatCard in player.PlayerCombatState.AllCards)
+            {
+                if (combatCard?.DeckVersion != null && CustomCardCostTable.TryGetValue(combatCard.DeckVersion, out var box))
+                {
+                    try { combatCard.EnergyCost?.SetCustomBaseCost(box.Value); } catch { }
+                }
+            }
+        }
     }
 }

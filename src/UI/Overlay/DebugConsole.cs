@@ -491,7 +491,7 @@ public partial class DebugConsole : CanvasLayer
                            "    setmaxhp <amt>, energy <amt>, maxenergy <amt>, stars <amt>, draw <count>\n" +
                            "    bonusdraw <0-10>, setdraw <count|clear>, orbslot <amt>, orb <orbId> [count], evoke [count|all] [keep|count], summon <amt>\n" +
                            "  [Cards & Deck]\n" +
-                           "    card <id> [true/false], handcard <id>, rmcard <id>, upcard <id>, upgradeall, removecurses\n" +
+                           "    card <id> [true/false], handcard <id>, rmcard <id>, upcard <id> [+/-levels], upgradeall, removecurses\n" +
                            "    exhaust <id>, enchant <cardId> <enchId> [amt], disenchant <id>, attr <cardId> <kw> [add|remove|toggle]\n" +
                            "  [Relics, Potions & Statuses]\n" +
                            "    relic <id>, rmrelic <id>, potion <id> [slot], rmpotion <id|slot>, clearpotions, potionslots <1-10>\n" +
@@ -635,9 +635,22 @@ public partial class DebugConsole : CanvasLayer
             case "upcard":
             case "upgradecard":
                 if (parts.Length > 1)
-                    CardDirector.ToggleUpgradeInDeck(parts[1]);
+                {
+                    int delta = 1;
+                    if (parts.Length > 2 && !int.TryParse(parts[2].TrimStart('+'), out delta))
+                    {
+                        LogError("Usage: upcard <card_id> [+/-levels]", ErrorType.Syntax);
+                        break;
+                    }
+                    if (delta != 0)
+                    {
+                        CardDirector.AdjustUpgradeInDeck(parts[1], delta);
+                    }
+                }
                 else
-                    LogError("Usage: upcard <card_id>", ErrorType.Syntax);
+                {
+                    LogError("Usage: upcard <card_id> [+/-levels]", ErrorType.Syntax);
+                }
                 break;
 
             case "exhaustcard":

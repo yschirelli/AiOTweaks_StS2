@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Runs;
 using AIOTweaks.Core;
 using AIOTweaks.Core.Logging;
 using AIOTweaks.Core.State;
+using AIOTweaks.Hooks;
 
 namespace AIOTweaks.Cheats;
 
@@ -141,6 +142,32 @@ public static class CardDirector
         return AddCardToDeckInternal(cardId, upgraded, GameHelper.GetActivePlayer(), notify: true);
     }
 
+    public static int AddCardsToDeck(IReadOnlyList<string> cardIds, bool upgraded = false)
+    {
+        if (cardIds == null || cardIds.Count == 0) return 0;
+        var player = GameHelper.GetActivePlayer();
+        int added = 0;
+        foreach (var cardId in cardIds)
+        {
+            if (string.IsNullOrWhiteSpace(cardId)) continue;
+            if (AddCardToDeckInternal(cardId, upgraded, player, notify: false))
+            {
+                added++;
+            }
+        }
+
+        if (added > 0)
+        {
+            try { player?.Deck?.InvokeContentsChanged(); } catch { }
+            try { player?.Deck?.InvokeCardAddFinished(); } catch { }
+            try { player?.PlayerCombatState?.DrawPile?.InvokeContentsChanged(); } catch { }
+            GameHelper.RefreshAllVisibleCards();
+            OnDeckChanged?.Invoke();
+            ModLogger.Info($"Batch added {added} card(s) to Master Deck.");
+        }
+        return added;
+    }
+
     private static bool AddCardToDeckInternal(string cardId, bool upgraded, Player? player, bool notify)
     {
         try
@@ -262,6 +289,30 @@ public static class CardDirector
         return SpawnCardInHandInternal(cardId, costOverride, GameHelper.GetActivePlayer(), notify: true);
     }
 
+    public static int SpawnCardsInHand(IReadOnlyList<string> cardIds, int costOverride = -1)
+    {
+        if (cardIds == null || cardIds.Count == 0) return 0;
+        var player = GameHelper.GetActivePlayer();
+        int spawned = 0;
+        foreach (var cardId in cardIds)
+        {
+            if (string.IsNullOrWhiteSpace(cardId)) continue;
+            if (SpawnCardInHandInternal(cardId, costOverride, player, notify: false))
+            {
+                spawned++;
+            }
+        }
+
+        if (spawned > 0)
+        {
+            try { player?.PlayerCombatState?.Hand?.InvokeContentsChanged(); } catch { }
+            GameHelper.RefreshAllVisibleCards();
+            OnDeckChanged?.Invoke();
+            ModLogger.Info($"Batch spawned {spawned} card(s) into Combat Hand.");
+        }
+        return spawned;
+    }
+
     private static bool SpawnCardInHandInternal(string cardId, int costOverride, Player? player, bool notify)
     {
         try
@@ -324,7 +375,48 @@ public static class CardDirector
     /// </summary>
     public static bool RemoveCard(MegaCrit.Sts2.Core.Models.CardModel card)
     {
-        return RemoveCardInternal(card, GameHelper.GetActivePlayer(), notify: true);
+        var player = GameHelper.GetActivePlayer();
+        bool result = RemoveCardInternal(card, player, notify: true);
+        if (result)
+        {
+            RunTweaksSaveManager.SyncCustomCardCostsToSnapshot(player);
+        }
+        return result;
+    }
+
+    public static int RemoveCards(IReadOnlyList<CardModel> cards)
+    {
+        if (cards == null || cards.Count == 0) return 0;
+        var player = GameHelper.GetActivePlayer();
+        int removed = 0;
+        var combatPilesToNotify = new HashSet<CardPile>();
+        foreach (var card in cards.Where(c => c != null).Distinct().ToList())
+        {
+            if (card.Pile != null && card.Pile.Type.IsCombatPile())
+            {
+                combatPilesToNotify.Add(card.Pile);
+            }
+            if (RemoveCardInternal(card, player, notify: false))
+            {
+                removed++;
+            }
+        }
+
+        if (removed > 0)
+        {
+            try { player?.Deck?.InvokeContentsChanged(); } catch { }
+            try { player?.Deck?.InvokeCardRemoveFinished(); } catch { }
+            foreach (var pile in combatPilesToNotify)
+            {
+                try { pile.InvokeContentsChanged(); } catch { }
+                try { pile.InvokeCardRemoveFinished(); } catch { }
+            }
+            GameHelper.RefreshAllVisibleCards();
+            RunTweaksSaveManager.SyncCustomCardCostsToSnapshot(player);
+            OnDeckChanged?.Invoke();
+            ModLogger.Info($"Batch removed {removed} card(s).");
+        }
+        return removed;
     }
 
     private static bool RemoveCardInternal(MegaCrit.Sts2.Core.Models.CardModel card, Player? player, bool notify)
@@ -512,6 +604,7 @@ public static class CardDirector
             }
 
             ModLogger.Info("All cards removed from Master Deck and active combat piles.");
+            RunTweaksSaveManager.SyncCustomCardCostsToSnapshot(player);
             OnDeckChanged?.Invoke();
             return anyRemoved;
         }
@@ -570,6 +663,86 @@ public static class CardDirector
         OnDeckChanged?.Invoke();
     }
 
+    private static void SyncCardUpgradeLevel(CardModel target, int targetLevel)
+    {
+        targetLevel = Math.Max(0, targetLevel);
+        while (target.CurrentUpgradeLevel < targetLevel)
+        {
+            target.UpgradeInternal();
+            target.FinalizeUpgradeInternal();
+        }
+        if (target.CurrentUpgradeLevel > targetLevel)
+        {
+            target.DowngradeInternal(target.CurrentUpgradeLevel - targetLevel);
+        }
+        if (RunTweaksSaveManager.TryGetCustomCardCost(target, out int customCost))
+        {
+            target.EnergyCost?.SetCustomBaseCost(customCost);
+        }
+    }
+
+    /// <summary>
+    /// Upgrades a specific card model by N levels (uncapped), syncing linked deck and combat instances.
+    /// </summary>
+    public static bool UpgradeCard(CardModel card, int levels = 1)
+    {
+        if (card == null) return false;
+        int steps = Math.Clamp(levels, 1, 100);
+        string cardName = card.GetType().Name;
+        try
+        {
+            for (int i = 0; i < steps; i++)
+            {
+                card.UpgradeInternal();
+                card.FinalizeUpgradeInternal();
+            }
+            int targetLevel = card.CurrentUpgradeLevel;
+            card.Pile?.InvokeContentsChanged();
+
+            SyncLinkedCards(card, linked => SyncCardUpgradeLevel(linked, targetLevel));
+            GameHelper.RefreshAllVisibleCards();
+            OnDeckChanged?.Invoke();
+            ModLogger.Info($"Card '{cardName}' upgraded (+{steps} -> +{targetLevel}).");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to upgrade card '{cardName}'", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Downgrades a specific card model by N levels (clamped at 0), syncing linked deck and combat instances.
+    /// </summary>
+    public static bool DowngradeCard(CardModel card, int levels = 1)
+    {
+        if (card == null || card.CurrentUpgradeLevel <= 0) return false;
+        int steps = Math.Min(Math.Clamp(levels, 1, 100), card.CurrentUpgradeLevel);
+        string cardName = card.GetType().Name;
+        try
+        {
+            card.DowngradeInternal(steps);
+            if (RunTweaksSaveManager.TryGetCustomCardCost(card, out int customCost))
+            {
+                card.EnergyCost?.SetCustomBaseCost(customCost);
+            }
+            int targetLevel = card.CurrentUpgradeLevel;
+            card.Pile?.InvokeContentsChanged();
+
+            SyncLinkedCards(card, linked => SyncCardUpgradeLevel(linked, targetLevel));
+            GameHelper.RefreshAllVisibleCards();
+            OnDeckChanged?.Invoke();
+            ModLogger.Info($"Card '{cardName}' downgraded (-{steps} -> +{targetLevel}).");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to downgrade card '{cardName}'", ex);
+            return false;
+        }
+    }
+
     /// <summary>
     /// Upgrades or downgrades a specific card model immediately in-place across deck and combat piles.
     /// </summary>
@@ -580,69 +753,46 @@ public static class CardDirector
             ModLogger.Verbose("CardDirector", "ToggleUpgradeCard: card is null.");
             return false;
         }
-        string cardName = card.GetType().Name;
-        ModLogger.Verbose("CardDirector", $"ToggleUpgradeCard called for: {cardName} (Currently Upgraded={card.IsUpgraded})");
-        try
-        {
-            bool targetUpgraded = !card.IsUpgraded;
-            if (card.IsUpgraded)
-            {
-                card.DowngradeInternal();
-                ModLogger.Info($"Card '{cardName}' downgraded.");
-            }
-            else
-            {
-                card.UpgradeInternal();
-                ModLogger.Info($"Card '{cardName}' upgraded.");
-            }
-            card.Pile?.InvokeContentsChanged();
-
-            SyncLinkedCards(card, linked =>
-            {
-                if (linked.IsUpgraded != targetUpgraded)
-                {
-                    if (targetUpgraded) linked.UpgradeInternal(); else linked.DowngradeInternal();
-                }
-            });
-
-            OnDeckChanged?.Invoke();
-            return true;
-        }
-        catch (Exception ex)
-        {
-            ModLogger.Error($"Failed to toggle upgrade for card '{cardName}'", ex);
-            return false;
-        }
+        return card.IsUpgraded ? DowngradeCard(card, card.CurrentUpgradeLevel) : UpgradeCard(card, 1);
     }
 
     /// <summary>
-    /// Toggles upgrade on the first matching card found in the player's deck or combat piles.
+    /// Adjusts upgrade level (+N or -N) on the first matching card found in the player's deck or combat piles.
     /// </summary>
-    public static bool ToggleUpgradeInDeck(string cardId)
+    public static bool AdjustUpgradeInDeck(string cardId, int delta = 1)
     {
-        ModLogger.Verbose("CardDirector", $"ToggleUpgradeInDeck called for: '{cardId}'");
-        if (string.IsNullOrWhiteSpace(cardId)) return false;
+        ModLogger.Verbose("CardDirector", $"AdjustUpgradeInDeck called for: '{cardId}' (delta={delta})");
+        if (string.IsNullOrWhiteSpace(cardId) || delta == 0) return false;
         try
         {
             var match = FindMatchingCard(GameHelper.GetActivePlayer(), cardId);
             if (match != null)
             {
-                ModLogger.Verbose("CardDirector", $"Found matching card to toggle upgrade: {match.GetType().Name}");
-                return ToggleUpgradeCard(match);
+                return delta > 0 ? UpgradeCard(match, delta) : DowngradeCard(match, -delta);
             }
 
-            ModLogger.Verbose("CardDirector", $"Card '{cardId}' not directly found in deck; executing DevConsole command 'upgrade {cardId}'");
-            GameHelper.ExecuteConsoleCommand($"upgrade {cardId}");
-            ModLogger.Info($"Attempted to upgrade card '{cardId}' via DevConsole fallback.");
-            OnDeckChanged?.Invoke();
-            return true;
+            if (delta > 0)
+            {
+                ModLogger.Verbose("CardDirector", $"Card '{cardId}' not directly found in deck; executing DevConsole command 'upgrade {cardId}'");
+                GameHelper.ExecuteConsoleCommand($"upgrade {cardId}");
+                ModLogger.Info($"Attempted to upgrade card '{cardId}' via DevConsole fallback.");
+                OnDeckChanged?.Invoke();
+                return true;
+            }
+            ModLogger.Warn($"Card '{cardId}' not found in deck to downgrade.");
+            return false;
         }
         catch (Exception ex)
         {
-            ModLogger.Error($"Failed to upgrade card '{cardId}' in deck", ex);
+            ModLogger.Error($"Failed to adjust upgrade for card '{cardId}'", ex);
             return false;
         }
     }
+
+    /// <summary>
+    /// Upgrades the first matching card found in the player's deck or combat piles.
+    /// </summary>
+    public static bool ToggleUpgradeInDeck(string cardId) => AdjustUpgradeInDeck(cardId, 1);
 
     /// <summary>
     /// Moves a card from any combat pile (Draw, Discard, Exhaust) directly into the active combat hand.
@@ -1044,52 +1194,63 @@ public static class CardDirector
         return false;
     }
 
-    /// <summary>
-    /// Upgrades all non-upgraded upgradable cards in the player's master deck and syncs linked combat instances.
-    /// </summary>
-    public static int UpgradeAllCardsInDeck()
+    private static int BatchAdjustCardUpgrades(IReadOnlyList<CardModel> cards, int delta)
     {
+        if (cards == null || cards.Count == 0 || delta == 0) return 0;
         try
         {
             var player = GameHelper.GetActivePlayer();
-            if (player?.Deck?.Cards == null)
-            {
-                ModLogger.Warn("UpgradeAllCardsInDeck: No active player deck found.");
-                return 0;
-            }
+            int steps = Math.Clamp(Math.Abs(delta), 1, 100);
+            int adjusted = 0;
+            var targetLevels = new Dictionary<CardModel, int>();
 
-            int upgraded = 0;
-            var upgradedDeckCards = new HashSet<CardModel>();
-            foreach (var card in player.Deck.Cards.ToList())
+            foreach (var card in cards.Where(c => c != null).Distinct().ToList())
             {
-                if (card != null && !card.IsUpgraded && card.CurrentUpgradeLevel < card.MaxUpgradeLevel)
+                try
                 {
-                    try
+                    if (delta > 0)
                     {
-                        card.UpgradeInternal();
-                        upgradedDeckCards.Add(card);
-                        upgraded++;
+                        for (int i = 0; i < steps; i++)
+                        {
+                            card.UpgradeInternal();
+                            card.FinalizeUpgradeInternal();
+                        }
+                        targetLevels[card] = card.CurrentUpgradeLevel;
+                        adjusted++;
                     }
-                    catch (Exception ex)
+                    else if (card.CurrentUpgradeLevel > 0)
                     {
-                        ModLogger.Debug($"Skipped upgrading '{card.GetType().Name}': {ex.Message}");
+                        int down = Math.Min(steps, card.CurrentUpgradeLevel);
+                        card.DowngradeInternal(down);
+                        if (RunTweaksSaveManager.TryGetCustomCardCost(card, out int customCost))
+                        {
+                            card.EnergyCost?.SetCustomBaseCost(customCost);
+                        }
+                        targetLevels[card] = card.CurrentUpgradeLevel;
+                        adjusted++;
                     }
+                }
+                catch (Exception ex)
+                {
+                    ModLogger.Debug($"Skipped adjusting '{card.GetType().Name}': {ex.Message}");
                 }
             }
 
-            if (upgradedDeckCards.Count > 0 && player.PlayerCombatState?.AllCards != null)
+            if (targetLevels.Count > 0 && player?.PlayerCombatState?.AllCards != null)
             {
                 var touchedPiles = new HashSet<CardPile>();
                 foreach (var combatCard in player.PlayerCombatState.AllCards)
                 {
                     if (combatCard == null) continue;
-                    bool linked = (combatCard.DeckVersion != null && upgradedDeckCards.Contains(combatCard.DeckVersion)) ||
-                                  (combatCard.CloneOf != null && upgradedDeckCards.Contains(combatCard.CloneOf));
-                    if (linked && !combatCard.IsUpgraded && combatCard.CurrentUpgradeLevel < combatCard.MaxUpgradeLevel)
+                    int? desired = null;
+                    if (combatCard.DeckVersion != null && targetLevels.TryGetValue(combatCard.DeckVersion, out int dl)) desired = dl;
+                    else if (combatCard.CloneOf != null && targetLevels.TryGetValue(combatCard.CloneOf, out int cl)) desired = cl;
+
+                    if (desired.HasValue && combatCard.CurrentUpgradeLevel != desired.Value)
                     {
                         try
                         {
-                            combatCard.UpgradeInternal();
+                            SyncCardUpgradeLevel(combatCard, desired.Value);
                             if (combatCard.Pile != null) touchedPiles.Add(combatCard.Pile);
                         }
                         catch { }
@@ -1101,21 +1262,58 @@ public static class CardDirector
                 }
             }
 
-            if (upgraded > 0)
+            if (adjusted > 0)
             {
-                player.Deck.InvokeContentsChanged();
+                try { player?.Deck?.InvokeContentsChanged(); } catch { }
                 GameHelper.RefreshAllVisibleCards();
                 OnDeckChanged?.Invoke();
             }
-
-            ModLogger.Info($"Upgraded {upgraded} cards in Master Deck.");
-            return upgraded;
+            return adjusted;
         }
         catch (Exception ex)
         {
-            ModLogger.Error("Failed to upgrade all cards in deck", ex);
+            ModLogger.Error("Failed to batch adjust card upgrades", ex);
             return 0;
         }
+    }
+
+    public static int UpgradeCards(IReadOnlyList<CardModel> cards, int levels = 1)
+    {
+        int count = BatchAdjustCardUpgrades(cards, Math.Max(1, levels));
+        ModLogger.Info($"Upgraded {count} card(s).");
+        return count;
+    }
+
+    public static int DowngradeCards(IReadOnlyList<CardModel> cards, int levels = 1)
+    {
+        int count = BatchAdjustCardUpgrades(cards, -Math.Max(1, levels));
+        ModLogger.Info($"Downgraded {count} card(s).");
+        return count;
+    }
+
+    /// <summary>
+    /// Upgrades all cards in the player's master deck by +1 level (uncapped) and syncs linked combat instances.
+    /// </summary>
+    public static int UpgradeAllCardsInDeck(int levels = 1)
+    {
+        var player = GameHelper.GetActivePlayer();
+        if (player?.Deck?.Cards == null)
+        {
+            ModLogger.Warn("UpgradeAllCardsInDeck: No active player deck found.");
+            return 0;
+        }
+        return UpgradeCards(player.Deck.Cards.ToList(), levels);
+    }
+
+    public static int DowngradeAllCardsInDeck(int levels = 1)
+    {
+        var player = GameHelper.GetActivePlayer();
+        if (player?.Deck?.Cards == null)
+        {
+            ModLogger.Warn("DowngradeAllCardsInDeck: No active player deck found.");
+            return 0;
+        }
+        return DowngradeCards(player.Deck.Cards.ToList(), levels);
     }
 
     /// <summary>
@@ -1198,6 +1396,73 @@ public static class CardDirector
         }
     }
 
+    /// <summary>
+    /// Sets a card's base energy cost across the entire run (and persists across Save & Quit).
+    /// </summary>
+    public static bool SetCardBaseCost(CardModel card, int cost)
+    {
+        if (card?.EnergyCost == null || card.EnergyCost.CostsX) return false;
+        try
+        {
+            int safeCost = Math.Max(0, cost);
+            void ApplyCost(CardModel target)
+            {
+                target.EnergyCost?.SetCustomBaseCost(safeCost);
+                if (target.EnergyCost != null && (target.EnergyCost.HasLocalModifiers || GameHelper.IsInCombat()))
+                {
+                    target.EnergyCost.SetThisCombat(safeCost, false);
+                }
+            }
+
+            ApplyCost(card);
+            card.Pile?.InvokeContentsChanged();
+            SyncLinkedCards(card, ApplyCost);
+            RunTweaksSaveManager.RecordCustomCardCost(card.DeckVersion ?? card, safeCost);
+            GameHelper.RefreshAllVisibleCards();
+            OnDeckChanged?.Invoke();
+            ModLogger.Info($"Set base energy cost of '{card.GetType().Name}' to {safeCost} (persisted for run).");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to set base cost for '{card.GetType().Name}'", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Restores a card's canonical energy cost (accounting for upgrade level) and clears saved override.
+    /// </summary>
+    public static bool ResetCardCost(CardModel card)
+    {
+        if (card?.EnergyCost == null) return false;
+        try
+        {
+            RunTweaksSaveManager.ClearCustomCardCost(card.DeckVersion ?? card);
+            static void ResetSingle(CardModel target)
+            {
+                target.EnergyCost?.ResetForDowngrade();
+                if (target.CurrentUpgradeLevel > 0)
+                {
+                    target.DowngradeInternal(0);
+                }
+            }
+
+            ResetSingle(card);
+            card.Pile?.InvokeContentsChanged();
+            SyncLinkedCards(card, ResetSingle);
+            GameHelper.RefreshAllVisibleCards();
+            OnDeckChanged?.Invoke();
+            ModLogger.Info($"Reset energy cost of '{card.GetType().Name}' to canonical.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to reset energy cost for '{card.GetType().Name}'", ex);
+            return false;
+        }
+    }
+
     private static CardModel? CreateDuplicateCardInstance(CardModel source, Player player, bool combatScoped)
     {
         CardModel? clone = null;
@@ -1233,9 +1498,18 @@ public static class CardDirector
 
         if (clone != null)
         {
-            if (source.IsUpgraded && !clone.IsUpgraded)
+            try
             {
-                try { clone.UpgradeInternal(); } catch { }
+                while (clone.CurrentUpgradeLevel < source.CurrentUpgradeLevel)
+                {
+                    clone.UpgradeInternal();
+                    clone.FinalizeUpgradeInternal();
+                }
+            }
+            catch { }
+            if (RunTweaksSaveManager.TryGetCustomCardCost(source, out int customCost))
+            {
+                try { clone.EnergyCost?.SetCustomBaseCost(customCost); } catch { }
             }
             if (source.Enchantment != null)
             {

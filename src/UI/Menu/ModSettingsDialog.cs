@@ -2402,6 +2402,8 @@ public partial class ModSettingsDialog : CanvasLayer
         public MegaCrit.Sts2.Core.Entities.Cards.CardType CardType { get; }
         public MegaCrit.Sts2.Core.Entities.Cards.CardRarity CardRarity { get; }
         public string SearchText { get; }
+        public CheckBox? SelectCheckBox { get; set; }
+        public StyleBoxFlat? CardStyle { get; set; }
 
         public ItemEntry(
             string id, 
