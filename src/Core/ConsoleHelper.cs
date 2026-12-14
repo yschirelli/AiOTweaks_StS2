@@ -61,102 +61,87 @@ public static class ConsoleHelper
         }
     }
 
-    public static string FindLongestCommonPrefix(IReadOnlyList<string> candidates)
+    public readonly record struct CompletionContext(string Prefix, string Token, bool IsCommand, IReadOnlyList<string> Matches);
+
+    public static CompletionContext GetSuggestions(
+        string? input,
+        IReadOnlyList<string> commands,
+        Func<string, int, IEnumerable<string>>? argProvider,
+        int maxResults = 12)
     {
-        if (candidates.Count == 0) return "";
-
-        string first = candidates[0];
-        int prefixLen = first.Length;
-
-        for (int i = 1; i < candidates.Count; i++)
+        if (string.IsNullOrWhiteSpace(input) || maxResults <= 0)
         {
-            string current = candidates[i];
-            int limit = Math.Min(prefixLen, current.Length);
-            int j = 0;
-            while (j < limit && char.ToUpperInvariant(first[j]) == char.ToUpperInvariant(current[j]))
-            {
-                j++;
-            }
-            prefixLen = j;
-            if (prefixLen == 0) break;
+            return new CompletionContext("", "", true, Array.Empty<string>());
         }
 
-        return first[..prefixLen];
-    }
-
-    public static (string? CompletedText, IReadOnlyList<string> Matches) CompleteInput(
-        string input,
-        IReadOnlyList<string> commands,
-        Func<string, IEnumerable<string>>? argProvider)
-    {
-        string trimmed = input.TrimStart();
-        int spaceIdx = trimmed.IndexOf(' ');
+        string trimmedStart = input.TrimStart();
+        int spaceIdx = trimmedStart.IndexOf(' ');
 
         if (spaceIdx < 0)
         {
-            var matches = commands
-                .Where(c => c.StartsWith(trimmed, StringComparison.OrdinalIgnoreCase))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(c => c, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            if (matches.Count == 1)
+            var matches = RankCandidates(commands, trimmedStart, maxResults);
+            if (matches.Count == 1 && matches[0].Equals(trimmedStart, StringComparison.OrdinalIgnoreCase))
             {
-                return ($"{matches[0]} ", matches);
+                return new CompletionContext("", trimmedStart, true, Array.Empty<string>());
             }
-            if (matches.Count > 1)
-            {
-                string lcp = FindLongestCommonPrefix(matches);
-                if (lcp.Length > trimmed.Length)
-                {
-                    return (lcp, matches);
-                }
-            }
-            return (null, matches);
+            return new CompletionContext("", trimmedStart, true, matches);
         }
 
-        string cmd = trimmed[..spaceIdx];
-        string arg = trimmed[(spaceIdx + 1)..];
-        if (arg.Contains(' ') || argProvider == null)
+        int lastSpace = trimmedStart.LastIndexOf(' ');
+        string prefix = trimmedStart[..(lastSpace + 1)];
+        string token = trimmedStart[(lastSpace + 1)..];
+        string cmd = trimmedStart[..spaceIdx];
+        int argIndex = prefix.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length - 1;
+
+        if (argProvider == null)
         {
-            return (null, Array.Empty<string>());
+            return new CompletionContext(prefix, token, false, Array.Empty<string>());
         }
 
-        var rawArgs = argProvider(cmd)?
-            .Where(a => !string.IsNullOrWhiteSpace(a))
+        var rawArgs = argProvider(cmd, argIndex);
+        if (rawArgs == null)
+        {
+            return new CompletionContext(prefix, token, false, Array.Empty<string>());
+        }
+
+        var argMatches = RankCandidates(rawArgs, token, maxResults);
+        if (argMatches.Count == 1 && argMatches[0].Equals(token, StringComparison.OrdinalIgnoreCase))
+        {
+            return new CompletionContext(prefix, token, false, Array.Empty<string>());
+        }
+        return new CompletionContext(prefix, token, false, argMatches);
+    }
+
+    public static string ApplySuggestion(CompletionContext context, string suggestion)
+    {
+        return context.IsCommand ? $"{suggestion} " : $"{context.Prefix}{suggestion}";
+    }
+
+    private static List<string> RankCandidates(IEnumerable<string> rawCandidates, string token, int maxResults)
+    {
+        var distinct = rawCandidates
+            .Where(c => !string.IsNullOrWhiteSpace(c))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        if (rawArgs == null || rawArgs.Count == 0)
-        {
-            return (null, Array.Empty<string>());
-        }
-
-        var argMatches = rawArgs
-            .Where(a => a.StartsWith(arg, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(a => a, StringComparer.OrdinalIgnoreCase)
+        var prefixMatches = distinct
+            .Where(c => c.StartsWith(token, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(c => c, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        if (argMatches.Count == 0 && arg.Length > 0)
+        if (token.Length > 0 && prefixMatches.Count < maxResults)
         {
-            argMatches = rawArgs
-                .Where(a => a.Contains(arg, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(a => a, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            var prefixSet = new HashSet<string>(prefixMatches, StringComparer.OrdinalIgnoreCase);
+            var substringMatches = distinct
+                .Where(c => !prefixSet.Contains(c) && c.Contains(token, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(c => c, StringComparer.OrdinalIgnoreCase);
+            prefixMatches.AddRange(substringMatches);
         }
 
-        if (argMatches.Count == 1)
+        if (prefixMatches.Count > maxResults)
         {
-            return ($"{cmd} {argMatches[0]}", argMatches);
+            prefixMatches.RemoveRange(maxResults, prefixMatches.Count - maxResults);
         }
-        if (argMatches.Count > 1)
-        {
-            string lcp = FindLongestCommonPrefix(argMatches);
-            if (lcp.Length > arg.Length && lcp.StartsWith(arg, StringComparison.OrdinalIgnoreCase))
-            {
-                return ($"{cmd} {lcp}", argMatches);
-            }
-        }
-        return (null, argMatches);
+        return prefixMatches;
     }
 }

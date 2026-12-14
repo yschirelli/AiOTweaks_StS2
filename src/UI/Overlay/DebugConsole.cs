@@ -45,6 +45,13 @@ public partial class DebugConsole : CanvasLayer
     private int _historyIndex = -1;
     private double _bossRescueCheckTimer = 0;
     private float _lastNonDefaultGameSpeed = 2.0f;
+    private PanelContainer? _autocompletePanel;
+    private ItemList? _autocompleteList;
+    private Label? _autocompleteHintLabel;
+    private ConsoleHelper.CompletionContext _autocompleteCtx = new("", "", true, Array.Empty<string>());
+    private int _autocompleteIndex = -1;
+    private bool _autocompleteUserNavigated = false;
+    private bool _suppressAutocomplete = false;
 
     private static readonly string[] ConsoleCommands =
     [
@@ -157,6 +164,12 @@ public partial class DebugConsole : CanvasLayer
 
         if (_isConsoleVisible && @event is InputEventKey keyEvent && keyEvent.Keycode == Key.Escape)
         {
+            if (_autocompletePanel is { Visible: true })
+            {
+                HideAutocomplete();
+                GetViewport().SetInputAsHandled();
+                return true;
+            }
             ModLogger.Verbose("DebugConsole", "Escape key pressed while console visible. Closing console...");
             SetConsoleVisibility(false);
             GetViewport().SetInputAsHandled();
@@ -303,6 +316,7 @@ public partial class DebugConsole : CanvasLayer
             }
             else
             {
+                HideAutocomplete();
                 _commandInput?.ReleaseFocus();
                 UpdateBlockingState(false);
             }
@@ -402,8 +416,15 @@ public partial class DebugConsole : CanvasLayer
         var promptLabel = new Label { Text = "> " };
         _commandInput = new LineEdit
         {
-            PlaceholderText = "Type command or press Tab to autocomplete (e.g. 'help', 'relic Vajra', 'card Strike')...",
+            PlaceholderText = "Type command (autocomplete opens as you type; Tab/Click to complete)...",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        _commandInput.TextChanged += text =>
+        {
+            if (!_suppressAutocomplete)
+            {
+                UpdateAutocomplete(text);
+            }
         };
         _commandInput.TextSubmitted += ExecuteCommand;
         _commandInput.GuiInput += @event =>
@@ -412,22 +433,52 @@ public partial class DebugConsole : CanvasLayer
             {
                 if (keyEvent.Keycode == Key.Tab && !keyEvent.Echo)
                 {
-                    HandleTabAutocomplete();
+                    if (_autocompletePanel is { Visible: true } && _autocompleteCtx.Matches.Count > 0)
+                    {
+                        ApplyAutocompleteSelection(Math.Max(0, _autocompleteIndex));
+                    }
+                    else
+                    {
+                        UpdateAutocomplete(_commandInput.Text);
+                        if (_autocompleteCtx.Matches.Count > 0)
+                        {
+                            ApplyAutocompleteSelection(0);
+                        }
+                    }
                     GetViewport().SetInputAsHandled();
                 }
                 else if (keyEvent.Keycode == Key.Up && !keyEvent.Echo)
                 {
-                    if (_commandHistory.Count > 0)
+                    if (_autocompletePanel is { Visible: true } && _autocompleteCtx.Matches.Count > 0)
+                    {
+                        int count = _autocompleteCtx.Matches.Count;
+                        _autocompleteIndex = _autocompleteIndex <= 0 ? count - 1 : _autocompleteIndex - 1;
+                        _autocompleteList?.Select(_autocompleteIndex);
+                        _autocompleteList?.EnsureCurrentIsVisible();
+                        _autocompleteUserNavigated = true;
+                        GetViewport().SetInputAsHandled();
+                    }
+                    else if (_commandHistory.Count > 0)
                     {
                         _historyIndex = Math.Clamp(_historyIndex - 1, 0, _commandHistory.Count - 1);
                         _commandInput.Text = _commandHistory[_historyIndex];
                         _commandInput.CaretColumn = _commandInput.Text.Length;
+                        HideAutocomplete();
                         GetViewport().SetInputAsHandled();
                     }
                 }
                 else if (keyEvent.Keycode == Key.Down && !keyEvent.Echo)
                 {
-                    if (_commandHistory.Count > 0)
+                    if (_autocompletePanel is { Visible: true } && _autocompleteCtx.Matches.Count > 0)
+                    {
+                        int count = _autocompleteCtx.Matches.Count;
+                        _autocompleteIndex = (_autocompleteIndex + 1) % count;
+                        _autocompleteList?.Select(_autocompleteIndex);
+                        _autocompleteList?.EnsureCurrentIsVisible();
+                        _autocompleteUserNavigated = true;
+                        GetViewport().SetInputAsHandled();
+                    }
+                    else if (_commandHistory.Count > 0)
                     {
                         _historyIndex = Math.Clamp(_historyIndex + 1, 0, _commandHistory.Count);
                         if (_historyIndex < _commandHistory.Count)
@@ -439,12 +490,31 @@ public partial class DebugConsole : CanvasLayer
                             _commandInput.Text = string.Empty;
                         }
                         _commandInput.CaretColumn = _commandInput.Text.Length;
+                        HideAutocomplete();
+                        GetViewport().SetInputAsHandled();
+                    }
+                }
+                else if ((keyEvent.Keycode == Key.Enter || keyEvent.Keycode == Key.KpEnter) && !keyEvent.Echo)
+                {
+                    if (_autocompletePanel is { Visible: true } &&
+                        _autocompleteUserNavigated &&
+                        _autocompleteIndex >= 0 &&
+                        _autocompleteIndex < _autocompleteCtx.Matches.Count)
+                    {
+                        ApplyAutocompleteSelection(_autocompleteIndex);
                         GetViewport().SetInputAsHandled();
                     }
                 }
                 else if (keyEvent.Keycode == Key.Escape)
                 {
-                    SetConsoleVisibility(false);
+                    if (_autocompletePanel is { Visible: true })
+                    {
+                        HideAutocomplete();
+                    }
+                    else
+                    {
+                        SetConsoleVisibility(false);
+                    }
                     GetViewport().SetInputAsHandled();
                 }
             }
@@ -462,12 +532,94 @@ public partial class DebugConsole : CanvasLayer
         inputHBox.AddChild(_commandInput);
         inputHBox.AddChild(sendBtn);
         vbox.AddChild(inputHBox);
+
+        SetupAutocompletePopup();
+    }
+
+    private void SetupAutocompletePopup()
+    {
+        var popupStyle = new StyleBoxFlat
+        {
+            BgColor = new Color(0.04f, 0.055f, 0.085f, 0.96f),
+            BorderColor = new Color(0.28f, 0.52f, 0.90f, 0.85f),
+            BorderWidthLeft = 1,
+            BorderWidthTop = 1,
+            BorderWidthRight = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 4,
+            CornerRadiusTopRight = 4,
+            CornerRadiusBottomLeft = 4,
+            CornerRadiusBottomRight = 4,
+            ContentMarginLeft = 6,
+            ContentMarginRight = 6,
+            ContentMarginTop = 4,
+            ContentMarginBottom = 4
+        };
+
+        _autocompletePanel = new PanelContainer
+        {
+            Name = "AutocompletePopup",
+            Visible = false,
+            Theme = ModSettingsDialog.CreateModTheme(),
+            ZIndex = 10
+        };
+        _autocompletePanel.AddThemeStyleboxOverride("panel", popupStyle);
+        AddChild(_autocompletePanel);
+
+        var popupVBox = new VBoxContainer();
+        popupVBox.AddThemeConstantOverride("separation", 2);
+        _autocompletePanel.AddChild(popupVBox);
+
+        var selectedStyle = new StyleBoxFlat
+        {
+            BgColor = new Color(0.16f, 0.24f, 0.38f, 0.92f),
+            CornerRadiusTopLeft = 3,
+            CornerRadiusTopRight = 3,
+            CornerRadiusBottomLeft = 3,
+            CornerRadiusBottomRight = 3
+        };
+
+        _autocompleteList = new ItemList
+        {
+            FocusMode = Control.FocusModeEnum.None,
+            SelectMode = ItemList.SelectModeEnum.Single,
+            AllowReselect = true,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        _autocompleteList.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
+        _autocompleteList.AddThemeStyleboxOverride("focus", new StyleBoxEmpty());
+        _autocompleteList.AddThemeStyleboxOverride("selected", selectedStyle);
+        _autocompleteList.AddThemeStyleboxOverride("selected_focus", selectedStyle);
+        _autocompleteList.AddThemeColorOverride("font_color", new Color(0.88f, 0.91f, 0.96f));
+        _autocompleteList.AddThemeColorOverride("font_selected_color", new Color(1.0f, 0.88f, 0.30f));
+        _autocompleteList.AddThemeColorOverride("font_hovered_color", Colors.White);
+        _autocompleteList.AddThemeFontSizeOverride("font_size", 14);
+        _autocompleteList.AddThemeConstantOverride("v_separation", 2);
+        _autocompleteList.ItemClicked += (index, _, mouseBtn) =>
+        {
+            if (mouseBtn == (long)MouseButton.Left)
+            {
+                ApplyAutocompleteSelection((int)index);
+            }
+        };
+        popupVBox.AddChild(_autocompleteList);
+
+        _autocompleteHintLabel = new Label
+        {
+            Text = "Tab: complete • ↑↓: select",
+            ClipText = true,
+            Modulate = new Color(0.62f, 0.68f, 0.78f)
+        };
+        _autocompleteHintLabel.AddThemeFontSizeOverride("font_size", 11);
+        popupVBox.AddChild(_autocompleteHintLabel);
     }
 
     private void ExecuteCommand(string input)
     {
         if (string.IsNullOrWhiteSpace(input)) return;
 
+        HideAutocomplete();
         string trimmed = input.Trim();
         ModLogger.Verbose("DebugConsole", $"ExecuteCommand: '{trimmed}'");
         _commandHistory.Add(trimmed);
@@ -1725,40 +1877,141 @@ public partial class DebugConsole : CanvasLayer
         }));
     }
 
-    private void HandleTabAutocomplete()
+    private void UpdateAutocomplete(string text)
     {
-        if (_commandInput == null) return;
-        var (completedText, matches) = ConsoleHelper.CompleteInput(_commandInput.Text, ConsoleCommands, GetArgumentCandidates);
-
-        if (completedText != null)
+        if (_autocompletePanel == null || _autocompleteList == null || _commandInput == null ||
+            !GodotObject.IsInstanceValid(_autocompletePanel) ||
+            !GodotObject.IsInstanceValid(_autocompleteList) ||
+            !GodotObject.IsInstanceValid(_commandInput))
         {
-            _commandInput.Text = completedText;
-            _commandInput.CaretColumn = completedText.Length;
+            return;
         }
 
-        if (matches.Count > 1)
+        _autocompleteCtx = ConsoleHelper.GetSuggestions(text, ConsoleCommands, GetArgumentCandidates, maxResults: 50);
+        if (_autocompleteCtx.Matches.Count == 0)
         {
-            const int maxDisplay = 12;
-            string preview = string.Join(", ", matches.Take(maxDisplay));
-            if (matches.Count > maxDisplay)
+            HideAutocomplete();
+            return;
+        }
+
+        _autocompleteList.Clear();
+        Font? listFont = _autocompleteList.GetThemeFont("font");
+        float maxItemWidth = 0f;
+        foreach (string match in _autocompleteCtx.Matches)
+        {
+            _autocompleteList.AddItem(match);
+            if (listFont != null)
             {
-                preview += $" ... (+{matches.Count - maxDisplay} more)";
+                float w = listFont.GetStringSize(match, HorizontalAlignment.Left, -1, 14).X;
+                if (w > maxItemWidth) maxItemWidth = w;
             }
-            LogColored($"Matches: {preview}", "cyan");
         }
+
+        _autocompleteIndex = 0;
+        _autocompleteUserNavigated = false;
+        _autocompleteList.Select(0);
+        _autocompleteList.EnsureCurrentIsVisible();
+
+        if (_autocompleteHintLabel != null && GodotObject.IsInstanceValid(_autocompleteHintLabel))
+        {
+            int count = _autocompleteCtx.Matches.Count;
+            string countText = count == 1 ? "1 match" : $"{count} matches";
+            _autocompleteHintLabel.Text = $"{countText} • Tab: complete • ↑↓: select";
+        }
+
+        Rect2 inputRect = _commandInput.GetGlobalRect();
+        Vector2 viewportSize = GetViewport()?.GetVisibleRect().Size ?? new Vector2(1920f, 1080f);
+        float prefixOffset = 0f;
+        if (!string.IsNullOrEmpty(_autocompleteCtx.Prefix))
+        {
+            Font? inputFont = _commandInput.GetThemeFont("font");
+            int inputFontSize = _commandInput.GetThemeFontSize("font_size");
+            if (inputFont != null)
+            {
+                prefixOffset = inputFont.GetStringSize(_autocompleteCtx.Prefix, HorizontalAlignment.Left, -1, inputFontSize).X + 8f;
+            }
+        }
+
+        float width = Math.Clamp(maxItemWidth + 36f, 240f, 460f);
+        float height = Math.Min(_autocompleteCtx.Matches.Count, 8) * 24f + 32f;
+        float desiredX = inputRect.Position.X + prefixOffset;
+        float x = Math.Clamp(desiredX, 8f, Math.Max(8f, viewportSize.X - width - 8f));
+        float belowY = inputRect.Position.Y + inputRect.Size.Y + 4f;
+        float y = belowY + height <= viewportSize.Y - 8f
+            ? belowY
+            : Math.Max(8f, inputRect.Position.Y - height - 4f);
+
+        _autocompletePanel.Position = new Vector2(x, y);
+        _autocompletePanel.Size = new Vector2(width, height);
+        _autocompletePanel.Visible = true;
     }
 
-    private static IEnumerable<string> GetArgumentCandidates(string cmd)
+    private void ApplyAutocompleteSelection(int index)
     {
-        return cmd.ToLowerInvariant() switch
+        if (_commandInput == null || !GodotObject.IsInstanceValid(_commandInput)) return;
+        if (index < 0 || index >= _autocompleteCtx.Matches.Count) return;
+
+        string completed = ConsoleHelper.ApplySuggestion(_autocompleteCtx, _autocompleteCtx.Matches[index]);
+        _suppressAutocomplete = true;
+        _commandInput.Text = completed;
+        _commandInput.CaretColumn = completed.Length;
+        _suppressAutocomplete = false;
+
+        _commandInput.GrabFocus();
+        UpdateAutocomplete(completed);
+    }
+
+    private void HideAutocomplete()
+    {
+        if (_autocompletePanel != null && GodotObject.IsInstanceValid(_autocompletePanel))
         {
-            "relic" or "rmrelic" => GameHelper.GetAllRelicIds(),
-            "card" or "handcard" or "rmcard" or "removecard" or "upcard" or "upgradecard" or "exhaustcard" or "exhaust" or "enchant" or "enchantcard" or "disenchant" or "clearenchant" => GameHelper.GetAllCardIds(),
-            "potion" or "rmpotion" => GameHelper.GetAllPotionIds(),
-            "event" or "eventnow" => GameHelper.GetAllEventIds(),
-            "status" or "power" or "rmstatus" => GameHelper.GetAllPowerInfos().Select(p => p.TypeName),
-            "fight" or "setboss" => GameHelper.GetAllEncounterInfos().Select(e => e.Id),
-            "orb" => GameHelper.GetAllOrbInfos().Select(o => o.Id),
+            _autocompletePanel.Visible = false;
+        }
+        if (_autocompleteList != null && GodotObject.IsInstanceValid(_autocompleteList))
+        {
+            _autocompleteList.Clear();
+        }
+        _autocompleteCtx = new ConsoleHelper.CompletionContext("", "", true, Array.Empty<string>());
+        _autocompleteIndex = -1;
+        _autocompleteUserNavigated = false;
+    }
+
+    private static IEnumerable<string> GetArgumentCandidates(string cmd, int argIndex)
+    {
+        string lower = cmd.ToLowerInvariant();
+        return argIndex switch
+        {
+            0 => lower switch
+            {
+                "relic" or "rmrelic" => GameHelper.GetAllRelicIds(),
+                "card" or "handcard" or "rmcard" or "removecard" or "upcard" or "upgradecard" or "exhaustcard" or "exhaust" or "enchant" or "enchantcard" or "disenchant" or "clearenchant" or "attr" or "attribute" or "keyword" => GameHelper.GetAllCardIds(),
+                "potion" or "rmpotion" => GameHelper.GetAllPotionIds(),
+                "event" or "eventnow" => GameHelper.GetAllEventIds(),
+                "status" or "power" or "rmstatus" => GameHelper.GetAllPowerInfos().Select(p => p.TypeName),
+                "fight" or "setboss" => GameHelper.GetAllEncounterInfos().Select(e => e.Id),
+                "orb" => GameHelper.GetAllOrbInfos().Select(o => o.Id),
+                "endless" => new[] { "on", "off", "loop", "status" },
+                "freeroam" or "freemap" => new[] { "on", "off" },
+                "seed" => new[] { "clear", "roll", "status" },
+                "lag" => new[] { "on", "off", "status" },
+                "clearstatus" => new[] { "player", "all" },
+                "evoke" => new[] { "all", "1", "2", "3" },
+                _ => Array.Empty<string>()
+            },
+            1 => lower switch
+            {
+                "enchant" or "enchantcard" => GameHelper.GetAllEnchantmentIds(),
+                "attr" or "attribute" or "keyword" => GameHelper.GetAllCardKeywords().Select(k => k.ToString()),
+                "card" => new[] { "true", "false" },
+                "block" or "rmstatus" => new[] { "player", "all" },
+                _ => Array.Empty<string>()
+            },
+            2 => lower switch
+            {
+                "attr" or "attribute" or "keyword" => new[] { "add", "remove", "toggle" },
+                "status" or "power" => new[] { "player", "all" },
+                _ => Array.Empty<string>()
+            },
             _ => Array.Empty<string>()
         };
     }

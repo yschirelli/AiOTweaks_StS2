@@ -22,8 +22,10 @@ public partial class ModSettingsDialog : CanvasLayer
     private Button? _addSelectedToHandBtn;
     private readonly Dictionary<string, HashSet<MegaCrit.Sts2.Core.Models.CardModel>> _selectedPileCards = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<MegaCrit.Sts2.Core.Models.CardModel>> _currentPileCards = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, Dictionary<MegaCrit.Sts2.Core.Models.CardModel, (CheckBox Check, StyleBoxFlat Style, Color DefaultBorder)>> _pileTileWidgets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<MegaCrit.Sts2.Core.Models.CardModel, (CheckBox Check, StyleBoxFlat Style)>> _pileTileWidgets = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Action> _updatePileSelectionButtons = new(StringComparer.OrdinalIgnoreCase);
+    private static Texture2D? _cachedStarIcon;
+    private static bool _starIconLoaded;
 
     private Control BuildCardsTab()
     {
@@ -324,19 +326,7 @@ public partial class ModSettingsDialog : CanvasLayer
                 }
             }
 
-            if (tex != null)
-            {
-                var texRect = new TextureRect 
-                { 
-                    Texture = tex, 
-                    ExpandMode = TextureRect.ExpandModeEnum.FitWidth, 
-                    StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                    CustomMinimumSize = new Vector2(100, 110),
-                    SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
-                    MouseFilter = Control.MouseFilterEnum.Pass
-                };
-                cardVbox.AddChild(texRect);
-            }
+            cardVbox.AddChild(BuildCardMediaRow(canonical, tex, fullTooltip));
 
             string cardTitle = !string.IsNullOrWhiteSpace(canonical?.Title) ? canonical.Title : c;
             var lbl = new FormattedTooltipLabel 
@@ -351,36 +341,16 @@ public partial class ModSettingsDialog : CanvasLayer
 
             if (canonical != null)
             {
-                string costText = canonical.EnergyCost?.CostsX == true ? "X" : (canonical.EnergyCost?.Canonical >= 0 ? canonical.EnergyCost.Canonical.ToString() : "-");
-                var badgeLbl = new FormattedTooltipLabel
+                var typeLbl = new FormattedTooltipLabel
                 {
-                    Text = $"[{costText}E | {canonical.Type}]",
+                    Text = canonical.Type.ToString(),
                     CustomMinimumSize = new Vector2(110, 18),
                     ClipText = true,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     Modulate = new Color(0.7f, 0.75f, 0.85f, 0.8f),
                     TooltipText = fullTooltip
                 };
-                cardVbox.AddChild(badgeLbl);
-
-                var canonicalKws = GameHelper.GetCardKeywords(canonical);
-                if (canonicalKws != null && canonicalKws.Count > 0)
-                {
-                    var kwHBox = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Pass };
-                    kwHBox.AddThemeConstantOverride("separation", 2);
-                    foreach (var kw in canonicalKws)
-                    {
-                        if (kw == MegaCrit.Sts2.Core.Entities.Cards.CardKeyword.None) continue;
-                        var kwLbl = new FormattedTooltipLabel
-                        {
-                            Text = $"[{kw}]",
-                            Modulate = GameHelper.GetKeywordBadgeColor(kw),
-                            TooltipText = fullTooltip
-                        };
-                        kwHBox.AddChild(kwLbl);
-                    }
-                    cardVbox.AddChild(kwHBox);
-                }
+                cardVbox.AddChild(typeLbl);
             }
 
             var actionGrid = new GridContainer 
@@ -912,7 +882,7 @@ public partial class ModSettingsDialog : CanvasLayer
         _currentPileCards[pileType] = currentList;
         var selectedSet = GetOrCreatePileSelection(pileType);
         selectedSet.IntersectWith(currentList);
-        var tileWidgets = new Dictionary<MegaCrit.Sts2.Core.Models.CardModel, (CheckBox Check, StyleBoxFlat Style, Color DefaultBorder)>();
+        var tileWidgets = new Dictionary<MegaCrit.Sts2.Core.Models.CardModel, (CheckBox Check, StyleBoxFlat Style)>();
         _pileTileWidgets[pileType] = tileWidgets;
 
         if (player == null)
@@ -1015,7 +985,7 @@ public partial class ModSettingsDialog : CanvasLayer
             };
             selectRow.AddChild(selectCb);
             vbox.AddChild(selectRow);
-            tileWidgets[c] = (selectCb, style, style.BorderColor);
+            tileWidgets[c] = (selectCb, style);
             
             Texture2D? tex = c.Portrait;
             if (tex == null && !string.IsNullOrEmpty(c.PortraitPath))
@@ -1031,18 +1001,7 @@ public partial class ModSettingsDialog : CanvasLayer
                 }
             }
             
-            if (tex != null)
-            {
-                var texRect = new TextureRect { 
-                    Texture = tex, 
-                    ExpandMode = TextureRect.ExpandModeEnum.FitWidth, 
-                    StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                    CustomMinimumSize = new Vector2(100, 110),
-                    SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
-                    MouseFilter = Control.MouseFilterEnum.Pass
-                };
-                vbox.AddChild(texRect);
-            }
+            vbox.AddChild(BuildCardMediaRow(c, tex, fullTooltip));
 
             bool isInHand = false;
             if (inCombat && handCards != null)
@@ -1117,25 +1076,6 @@ public partial class ModSettingsDialog : CanvasLayer
                 vbox.AddChild(enchBadge);
             }
 
-            var cardKeywords = GameHelper.GetCardKeywords(c);
-            if (cardKeywords != null && cardKeywords.Count > 0)
-            {
-                var kwHBox = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Pass };
-                kwHBox.AddThemeConstantOverride("separation", 2);
-                foreach (var kw in cardKeywords)
-                {
-                    if (kw == MegaCrit.Sts2.Core.Entities.Cards.CardKeyword.None) continue;
-                    var kwBadge = new FormattedTooltipLabel
-                    {
-                        Text = $"[{kw}]",
-                        Modulate = GameHelper.GetKeywordBadgeColor(kw),
-                        TooltipText = fullTooltip
-                    };
-                    kwHBox.AddChild(kwBadge);
-                }
-                vbox.AddChild(kwHBox);
-            }
-
             var actionGrid = new GridContainer 
             { 
                 Columns = 2, 
@@ -1190,7 +1130,10 @@ public partial class ModSettingsDialog : CanvasLayer
             var upBtn = new Button
             {
                 Text = "Upg +",
-                TooltipText = $"Upgrade +1 level (currently +{targetCard.CurrentUpgradeLevel}, uncapped)"
+                Disabled = targetCard.MaxUpgradeLevel <= 0,
+                TooltipText = targetCard.MaxUpgradeLevel <= 0
+                    ? "This card type cannot be upgraded"
+                    : $"Upgrade +1 level (currently +{targetCard.CurrentUpgradeLevel}, uncapped)"
             };
             upBtn.Pressed += () => CardDirector.UpgradeCard(targetCard, 1);
             var rmBtn = new Button { Text = "Remove", TooltipText = "Remove card" };
@@ -1769,9 +1712,6 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private void AddExtraCardRowActions(GridContainer actionGrid, MegaCrit.Sts2.Core.Models.CardModel targetCard, bool duplicateToHand)
     {
-        var cost0Btn = new Button { Text = "Cost 0", TooltipText = "Set cost to 0 for this combat" };
-        cost0Btn.Pressed += () => CardDirector.SetCardCombatCost(targetCard, 0);
-
         var dupBtn = new Button
         {
             Text = "Dup",
@@ -1782,9 +1722,203 @@ public partial class ModSettingsDialog : CanvasLayer
         var transformBtn = new Button { Text = "Transform", TooltipText = "Transform randomly" };
         transformBtn.Pressed += () => CardDirector.TransformCardRandom(targetCard);
 
-        actionGrid.AddChild(cost0Btn);
         actionGrid.AddChild(dupBtn);
         actionGrid.AddChild(transformBtn);
+    }
+
+    private static Texture2D? GetStarIcon()
+    {
+        if (!_starIconLoaded)
+        {
+            _starIconLoaded = true;
+            try
+            {
+                _cachedStarIcon = GD.Load<Texture2D>("res://images/packed/sprite_fonts/star_icon.png");
+            }
+            catch { }
+            _cachedStarIcon ??= ModIcons.Get("upgrade", new Color(0.98f, 0.82f, 0.28f));
+        }
+        return _cachedStarIcon;
+    }
+
+    private static HBoxContainer BuildCardMediaRow(
+        MegaCrit.Sts2.Core.Models.CardModel? card,
+        Texture2D? portraitTex,
+        string fullTooltip)
+    {
+        var mediaRow = new HBoxContainer
+        {
+            Alignment = BoxContainer.AlignmentMode.Center,
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
+            MouseFilter = Control.MouseFilterEnum.Pass
+        };
+        mediaRow.AddThemeConstantOverride("separation", 8);
+
+        if (portraitTex != null)
+        {
+            mediaRow.AddChild(new TextureRect
+            {
+                Texture = portraitTex,
+                ExpandMode = TextureRect.ExpandModeEnum.FitWidth,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                CustomMinimumSize = new Vector2(96, 106),
+                SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+                TooltipText = fullTooltip,
+                MouseFilter = Control.MouseFilterEnum.Pass
+            });
+        }
+
+        if (card == null) return mediaRow;
+
+        var infoCol = new VBoxContainer
+        {
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            MouseFilter = Control.MouseFilterEnum.Pass
+        };
+        infoCol.AddThemeConstantOverride("separation", 4);
+
+        if (card.EnergyCost != null)
+        {
+            bool costsX = card.EnergyCost.CostsX;
+            int canon = card.EnergyCost.Canonical;
+            int? numericCost = null;
+            string energyText;
+
+            if (costsX)
+            {
+                energyText = "X";
+            }
+            else if (card.EnergyCost.HasLocalModifiers)
+            {
+                int resolved = card.EnergyCost.GetResolved();
+                numericCost = resolved;
+                energyText = resolved.ToString();
+            }
+            else
+            {
+                int baseCost = card.EnergyCost.GetWithModifiers(MegaCrit.Sts2.Core.Entities.Cards.CostModifiers.None);
+                if (baseCost >= 0)
+                {
+                    numericCost = baseCost;
+                    energyText = baseCost.ToString();
+                }
+                else
+                {
+                    energyText = "-";
+                }
+            }
+
+            Color energyColor = numericCost.HasValue && canon >= 0 && numericCost.Value < canon
+                ? new Color(0.29f, 0.87f, 0.50f)
+                : numericCost.HasValue && canon >= 0 && numericCost.Value > canon
+                    ? new Color(0.98f, 0.57f, 0.24f)
+                    : (costsX || numericCost.HasValue)
+                        ? new Color(0.49f, 0.83f, 0.99f)
+                        : new Color(0.58f, 0.64f, 0.72f);
+
+            Texture2D? energyIcon = null;
+            try { energyIcon = card.EnergyIcon; } catch { }
+            energyIcon ??= ModIcons.Get("bolt", energyColor);
+
+            string costTip = $"Energy Cost: {(energyText == "-" ? "Unplayable" : energyText)}";
+            if (numericCost.HasValue && canon >= 0 && numericCost.Value != canon)
+            {
+                costTip += $" (Canonical: {canon})";
+            }
+
+            infoCol.AddChild(CreateStatPill(energyIcon, energyText, energyColor, energyColor, costTip));
+        }
+
+        if (card.HasStarCostX || card.CurrentStarCost > 0 || card.CanonicalStarCost > 0)
+        {
+            string starText = card.HasStarCostX
+                ? "X"
+                : (card.CurrentStarCost >= 0 ? card.CurrentStarCost : card.CanonicalStarCost).ToString();
+            var starColor = new Color(0.98f, 0.80f, 0.08f);
+            infoCol.AddChild(CreateStatPill(GetStarIcon(), starText, starColor, starColor, $"Star Cost: {starText}"));
+        }
+
+        var kws = GameHelper.GetCardKeywords(card)?
+            .Where(k => k != MegaCrit.Sts2.Core.Entities.Cards.CardKeyword.None)
+            .ToList();
+        if (kws != null && kws.Count > 0)
+        {
+            foreach (var kw in kws.Take(3))
+            {
+                Color kwColor = GameHelper.GetKeywordBadgeColor(kw);
+                string kwTitle = GameHelper.GetKeywordTitle(kw);
+                string kwTip = GameHelper.GetKeywordFullTooltip(kw);
+                infoCol.AddChild(CreateStatPill(GameHelper.GetKeywordIcon(kw), kwTitle, kwColor, kwColor, kwTip));
+            }
+            if (kws.Count > 3)
+            {
+                int rem = kws.Count - 3;
+                string remTip = string.Join(", ", kws.Skip(3).Select(GameHelper.GetKeywordTitle));
+                infoCol.AddChild(CreateStatPill(null, $"+{rem} more", new Color(0.75f, 0.82f, 0.92f), new Color(0.45f, 0.52f, 0.65f), remTip));
+            }
+        }
+
+        if (infoCol.GetChildCount() > 0)
+        {
+            mediaRow.AddChild(infoCol);
+        }
+        else
+        {
+            infoCol.Free();
+        }
+        return mediaRow;
+    }
+
+    private static Control CreateStatPill(Texture2D? icon, string text, Color textColor, Color borderColor, string tooltip)
+    {
+        var pillStyle = new StyleBoxFlat
+        {
+            BgColor = new Color(0.08f, 0.10f, 0.15f, 0.92f),
+            BorderColor = new Color(borderColor.R, borderColor.G, borderColor.B, 0.65f),
+            BorderWidthLeft = 1,
+            BorderWidthRight = 1,
+            BorderWidthTop = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 4,
+            CornerRadiusTopRight = 4,
+            CornerRadiusBottomLeft = 4,
+            CornerRadiusBottomRight = 4,
+            ContentMarginLeft = 5,
+            ContentMarginRight = 5,
+            ContentMarginTop = 2,
+            ContentMarginBottom = 2
+        };
+
+        var pill = new FormattedTooltipPanel { TooltipText = tooltip };
+        pill.AddThemeStyleboxOverride("panel", pillStyle);
+
+        var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        row.AddThemeConstantOverride("separation", 4);
+        if (icon != null)
+        {
+            row.AddChild(new TextureRect
+            {
+                Texture = icon,
+                CustomMinimumSize = new Vector2(15, 15),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            });
+        }
+
+        var lbl = new Label
+        {
+            Text = text,
+            Modulate = textColor,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        lbl.AddThemeFontSizeOverride("font_size", 12);
+        row.AddChild(lbl);
+        pill.AddChild(row);
+        return pill;
     }
 
 }

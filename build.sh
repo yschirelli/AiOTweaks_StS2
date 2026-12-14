@@ -243,7 +243,8 @@ if [ -n "$OUTPUT_DIR" ] && [ -d "$OUTPUT_DIR" ]; then
         if [ -n "$TARGET_MOD_DIR" ] && [ -d "$TARGET_MOD_DIR" ]; then
             echo " [Deploy] Target mod folder verified: $TARGET_MOD_DIR"
             echo " [Deploy] Deploying built DLLs..."
-            cp -vf "$OUTPUT_DIR"/AIOTweaks.* "$TARGET_MOD_DIR/"
+            # Unlink destination first so deploying while the game runs doesn't corrupt mmap'd DLL/PDB inodes.
+            cp --remove-destination -vf "$OUTPUT_DIR"/AIOTweaks.* "$TARGET_MOD_DIR/"
             DEPLOYED_COUNT=$((DEPLOYED_COUNT + 1))
         fi
 
@@ -253,7 +254,7 @@ if [ -n "$OUTPUT_DIR" ] && [ -d "$OUTPUT_DIR" ]; then
             if [ -d "$workshop_dir" ]; then
                 echo " [Deploy] Active Steam Workshop mod folder verified: $workshop_dir"
                 echo " [Deploy] Deploying built DLLs to workshop folder..."
-                cp -vf "$OUTPUT_DIR"/AIOTweaks.* "$workshop_dir/"
+                cp --remove-destination -vf "$OUTPUT_DIR"/AIOTweaks.* "$workshop_dir/"
                 DEPLOYED_COUNT=$((DEPLOYED_COUNT + 1))
                 break
             fi
@@ -268,7 +269,7 @@ if [ -n "$OUTPUT_DIR" ] && [ -d "$OUTPUT_DIR" ]; then
                     echo " [Deploy] Creating mod folder: $TARGET_MOD_DIR"
                     mkdir -p "$TARGET_MOD_DIR"
                     echo " [Deploy] Deploying built DLLs..."
-                    cp -vf "$OUTPUT_DIR"/AIOTweaks.* "$TARGET_MOD_DIR/"
+                    cp --remove-destination -vf "$OUTPUT_DIR"/AIOTweaks.* "$TARGET_MOD_DIR/"
                     DEPLOYED_COUNT=$((DEPLOYED_COUNT + 1))
                     break
                 fi

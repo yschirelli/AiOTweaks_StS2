@@ -36,18 +36,6 @@ internal partial class ActiveRunTweaksJsonContext : JsonSerializerContext
 {
 }
 
-public sealed class CardCostOverrideEntry
-{
-    [JsonPropertyName("deckIndex")]
-    public int DeckIndex { get; set; }
-
-    [JsonPropertyName("cardType")]
-    public string CardType { get; set; } = "";
-
-    [JsonPropertyName("cost")]
-    public int Cost { get; set; }
-}
-
 /// <summary>
 /// Serializable data container representing the immutable pre-run configuration snapshot bound to an active run.
 /// Persists across game restarts, quits, relogs, and endless loops.

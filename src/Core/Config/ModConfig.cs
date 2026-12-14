@@ -186,6 +186,9 @@ public sealed class PreRunTweaksConfig
     [JsonPropertyName("autoRefillShop")]
     public bool AutoRefillShop { get; set; } = false;
 
+    [JsonPropertyName("unlimitedCardUpgrades")]
+    public bool UnlimitedCardUpgrades { get; set; } = false;
+
     private float _gameSpeedMultiplier = 1.0f;
 
     [JsonPropertyName("gameSpeedMultiplier")]
@@ -234,6 +237,7 @@ public sealed class PreRunTweaksConfig
             CardRewardPickCount = CardRewardPickCount,
             UnlimitedShopCardRemoval = UnlimitedShopCardRemoval,
             AutoRefillShop = AutoRefillShop,
+            UnlimitedCardUpgrades = UnlimitedCardUpgrades,
             GameSpeedMultiplier = GameSpeedMultiplier,
             EndlessMode = new EndlessModeConfig
             {
@@ -299,7 +303,8 @@ public sealed class PreRunTweaksConfig
                GuaranteedPotionDrops ||
                CardRewardPickCount != 1 ||
                UnlimitedShopCardRemoval ||
-               AutoRefillShop;
+               AutoRefillShop ||
+               UnlimitedCardUpgrades;
     }
 }
 
@@ -399,5 +404,17 @@ public sealed class UIConfig
 
     [JsonPropertyName("menuHeight")]
     public float? MenuHeight { get; set; }
+}
+
+public sealed class CardCostOverrideEntry
+{
+    [JsonPropertyName("deckIndex")]
+    public int DeckIndex { get; set; }
+
+    [JsonPropertyName("cardType")]
+    public string CardType { get; set; } = "";
+
+    [JsonPropertyName("cost")]
+    public int Cost { get; set; }
 }
 

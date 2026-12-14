@@ -220,7 +220,8 @@ Run("PreRunTweaksConfig: default is non-custom and every tweak flips IsCustomRun
         c => c.GuaranteedPotionDrops = true,
         c => c.CardRewardPickCount = 2,
         c => c.UnlimitedShopCardRemoval = true,
-        c => c.AutoRefillShop = true
+        c => c.AutoRefillShop = true,
+        c => c.UnlimitedCardUpgrades = true
     };
 
     for (int i = 0; i < mutations.Length; i++)
@@ -267,6 +268,7 @@ Run("PreRunTweaksConfig: Clone deep-copies all fields without sharing nested obj
         CardRewardPickCount = 3,
         UnlimitedShopCardRemoval = true,
         AutoRefillShop = true,
+        UnlimitedCardUpgrades = true,
         GameSpeedMultiplier = 2.25f,
         EndlessMode = new EndlessModeConfig { Enabled = true, EnemyScalingMultiplier = 2.5f },
         MapNodeDistribution = new MapNodeDistributionConfig
@@ -310,6 +312,7 @@ Run("PreRunTweaksConfig: Clone deep-copies all fields without sharing nested obj
     AssertEqual(3, clone.CardRewardPickCount);
     AssertEqual(true, clone.UnlimitedShopCardRemoval);
     AssertEqual(true, clone.AutoRefillShop);
+    AssertEqual(true, clone.UnlimitedCardUpgrades);
     AssertEqual(2.25f, clone.GameSpeedMultiplier);
     AssertEqual(true, clone.EndlessMode.Enabled);
     AssertEqual(2.5f, clone.EndlessMode.EnemyScalingMultiplier);
@@ -390,51 +393,6 @@ Run("ModMath: decimal scaling and upgrade odds scaling", () =>
     AssertEqual(0.50m, ModMath.ComputeCardUpgradeOdds(0.25m, 2.0f));
     AssertEqual(1.0m, ModMath.ComputeCardUpgradeOdds(0.25m, 10.0f));
     AssertEqual(0.0m, ModMath.ComputeCardUpgradeOdds(0.50m, 0.0f));
-});
-
-Run("ConsoleHelper: command completion handles single, prefix, and no-match cases", () =>
-{
-    var commands = new[] { "relic", "rmrelic", "restsite", "reset", "god" };
-
-    var (single, singleMatches) = ConsoleHelper.CompleteInput("go", commands, null);
-    AssertEqual("god ", single);
-    AssertEqual(1, singleMatches.Count);
-
-    var (lcp, multiMatches) = ConsoleHelper.CompleteInput("re", commands, null);
-    AssertEqual(null, lcp);
-    AssertEqual(3, multiMatches.Count);
-
-    var (lcp2, resMatches) = ConsoleHelper.CompleteInput("res", commands, null);
-    AssertEqual(null, lcp2);
-    AssertEqual(2, resMatches.Count);
-
-    var (lcpExtended, lcpExtMatches) = ConsoleHelper.CompleteInput("s", new[] { "setgold", "setboss", "god" }, null);
-    AssertEqual("set", lcpExtended);
-    AssertEqual(2, lcpExtMatches.Count);
-
-    var (none, noneMatches) = ConsoleHelper.CompleteInput("xyz", commands, null);
-    AssertEqual(null, none);
-    AssertEqual(0, noneMatches.Count);
-});
-
-Run("ConsoleHelper: argument completion supports prefix, substring fallback, and LCP", () =>
-{
-    var commands = new[] { "relic", "card" };
-    IEnumerable<string> Provider(string cmd) => cmd == "relic"
-        ? new[] { "Vajra", "Anchor", "Akabeko", "BurningBlood", "BlackBlood" }
-        : Array.Empty<string>();
-
-    var (singleArg, singleMatches) = ConsoleHelper.CompleteInput("relic vaj", commands, Provider);
-    AssertEqual("relic Vajra", singleArg);
-    AssertEqual(1, singleMatches.Count);
-
-    var (lcpArg, aMatches) = ConsoleHelper.CompleteInput("relic a", commands, Provider);
-    AssertEqual(null, lcpArg);
-    AssertEqual(2, aMatches.Count);
-
-    var (subArg, subMatches) = ConsoleHelper.CompleteInput("relic blood", commands, Provider);
-    AssertEqual(null, subArg);
-    AssertEqual(2, subMatches.Count);
 });
 
 Run("ConsoleHelper: FilterLogEntries and AlwaysVisible entries", () =>
@@ -606,6 +564,7 @@ Run("PreRunTweaksConfig: resetting all modified fields restores IsCustomRun == f
         CardRewardPickCount = 3,
         UnlimitedShopCardRemoval = true,
         AutoRefillShop = true,
+        UnlimitedCardUpgrades = true,
         EndlessMode = new EndlessModeConfig { Enabled = true, EnemyScalingMultiplier = 3.0f },
         MapNodeDistribution = new MapNodeDistributionConfig
         {
@@ -647,6 +606,7 @@ Run("PreRunTweaksConfig: resetting all modified fields restores IsCustomRun == f
     t.CardRewardPickCount = 1;
     t.UnlimitedShopCardRemoval = false;
     t.AutoRefillShop = false;
+    t.UnlimitedCardUpgrades = false;
     t.EndlessMode.Enabled = false;
     t.EndlessMode.EnemyScalingMultiplier = 2.0f;
     t.MapNodeDistribution.EliteWeightMultiplier = 1.0f;
@@ -687,6 +647,69 @@ Run("PresetStore: handles duplicate-cased JSON keys and updates key casing on ov
             Directory.Delete(tempDir, recursive: true);
         }
     }
+});
+
+Run("CardCostOverrideEntry: JSON roundtrip preserves deckIndex, cardType, and cost", () =>
+{
+    var list = new List<CardCostOverrideEntry>
+    {
+        new() { DeckIndex = 3, CardType = "StrikeRed", Cost = 0 },
+        new() { DeckIndex = 7, CardType = "Bash", Cost = 5 }
+    };
+    string json = JsonSerializer.Serialize(list, jsonOptions);
+    var roundTripped = JsonSerializer.Deserialize<List<CardCostOverrideEntry>>(json, jsonOptions)!;
+    AssertEqual(2, roundTripped.Count);
+    AssertEqual(3, roundTripped[0].DeckIndex);
+    AssertEqual("StrikeRed", roundTripped[0].CardType);
+    AssertEqual(0, roundTripped[0].Cost);
+    AssertEqual(7, roundTripped[1].DeckIndex);
+    AssertEqual("Bash", roundTripped[1].CardType);
+    AssertEqual(5, roundTripped[1].Cost);
+});
+
+Run("ConsoleHelper: GetSuggestions and ApplySuggestion handle commands, multi-args, and exact matches", () =>
+{
+    var cmds = new[] { "relic", "rmrelic", "god", "enchant", "attr" };
+    IEnumerable<string> ArgProvider(string cmd, int argIndex) => (cmd.ToLowerInvariant(), argIndex) switch
+    {
+        ("relic", 0) => new[] { "Akabeko", "Vajra", "Anchor", "BagOfPrep" },
+        ("enchant", 0) => new[] { "Strike", "Bash" },
+        ("enchant", 1) => new[] { "Sharp", "Nimble", "Adroit" },
+        ("attr", 2) => new[] { "add", "remove", "toggle" },
+        _ => Array.Empty<string>()
+    };
+
+    var empty = ConsoleHelper.GetSuggestions("   ", cmds, ArgProvider);
+    AssertEqual(0, empty.Matches.Count);
+
+    var cmdPartial = ConsoleHelper.GetSuggestions("rel", cmds, ArgProvider);
+    AssertEqual(true, cmdPartial.IsCommand);
+    AssertEqual("relic", cmdPartial.Matches[0]);
+    AssertEqual("rmrelic", cmdPartial.Matches[1]);
+    AssertEqual("relic ", ConsoleHelper.ApplySuggestion(cmdPartial, cmdPartial.Matches[0]));
+
+    var cmdExact = ConsoleHelper.GetSuggestions("god", cmds, ArgProvider);
+    AssertEqual(0, cmdExact.Matches.Count);
+
+    var arg0Empty = ConsoleHelper.GetSuggestions("relic ", cmds, ArgProvider);
+    AssertEqual(false, arg0Empty.IsCommand);
+    AssertEqual(4, arg0Empty.Matches.Count);
+    AssertEqual("Akabeko", arg0Empty.Matches[0]);
+    AssertEqual("relic Vajra", ConsoleHelper.ApplySuggestion(arg0Empty, "Vajra"));
+
+    var arg0Sub = ConsoleHelper.GetSuggestions("relic prep", cmds, ArgProvider);
+    AssertEqual(1, arg0Sub.Matches.Count);
+    AssertEqual("BagOfPrep", arg0Sub.Matches[0]);
+
+    var arg1 = ConsoleHelper.GetSuggestions("enchant Strike s", cmds, ArgProvider);
+    AssertEqual("enchant Strike ", arg1.Prefix);
+    AssertEqual(1, arg1.Matches.Count);
+    AssertEqual("Sharp", arg1.Matches[0]);
+    AssertEqual("enchant Strike Sharp", ConsoleHelper.ApplySuggestion(arg1, arg1.Matches[0]));
+
+    var arg2 = ConsoleHelper.GetSuggestions("attr Strike Exhaust r", cmds, ArgProvider);
+    AssertEqual(1, arg2.Matches.Count);
+    AssertEqual("attr Strike Exhaust remove", ConsoleHelper.ApplySuggestion(arg2, arg2.Matches[0]));
 });
 
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");

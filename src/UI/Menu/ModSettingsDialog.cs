@@ -157,6 +157,7 @@ public partial class ModSettingsDialog : CanvasLayer
     private SpinBox? _cardRewardPickSpin;
     private CheckBox? _unlimitedShopRemovalCheck;
     private CheckBox? _autoRefillShopCheck;
+    private CheckBox? _unlimitedCardUpgradesCheck;
 
     private HSlider? _enemyHpSlider;
     private HSlider? _enemyDmgSlider;
@@ -2236,6 +2237,14 @@ public partial class ModSettingsDialog : CanvasLayer
         _autoRefillShopCheck.Toggled += _ => MarkTweaksModified();
         economyBox.AddChild(_autoRefillShopCheck);
 
+        _unlimitedCardUpgradesCheck = new CheckBox
+        {
+            Text = " Unlimited Card Upgrades",
+            TooltipText = "Allows all upgradable cards to be upgraded past +1 like Dingy Dagger (Rest Sites, relics, events, combat). When off, only the mod menu/console can upgrade past +1."
+        };
+        _unlimitedCardUpgradesCheck.Toggled += _ => MarkTweaksModified();
+        economyBox.AddChild(_unlimitedCardUpgradesCheck);
+
         rightCol.AddChild(CreateSectionCard(
             "Rest, Rewards & Shop",
             economyBox,
@@ -2349,6 +2358,7 @@ public partial class ModSettingsDialog : CanvasLayer
         tweaks.GuaranteedPotionDrops = false;
         tweaks.UnlimitedShopCardRemoval = false;
         tweaks.AutoRefillShop = false;
+        tweaks.UnlimitedCardUpgrades = false;
         if (finalize) FinalizeSectionReset(syncSnapshot: true, "Reset Rest, Rewards & Shop Tweaks to defaults.");
     }
 
@@ -2614,6 +2624,7 @@ public partial class ModSettingsDialog : CanvasLayer
         if (_guaranteedPotionsCheck != null) _guaranteedPotionsCheck.ButtonPressed = effective.GuaranteedPotionDrops;
         if (_unlimitedShopRemovalCheck != null) _unlimitedShopRemovalCheck.ButtonPressed = effective.UnlimitedShopCardRemoval;
         if (_autoRefillShopCheck != null) _autoRefillShopCheck.ButtonPressed = effective.AutoRefillShop;
+        if (_unlimitedCardUpgradesCheck != null) _unlimitedCardUpgradesCheck.ButtonPressed = effective.UnlimitedCardUpgrades;
 
         var endlessSnap = RunTweaksSaveManager.ActiveSnapshot;
         bool endlessActive = RunTweaksSaveManager.IsEndlessModeActive();
@@ -2755,6 +2766,7 @@ public partial class ModSettingsDialog : CanvasLayer
             if (_guaranteedPotionsCheck != null && GodotObject.IsInstanceValid(_guaranteedPotionsCheck)) tweaks.GuaranteedPotionDrops = _guaranteedPotionsCheck.ButtonPressed;
             if (_unlimitedShopRemovalCheck != null && GodotObject.IsInstanceValid(_unlimitedShopRemovalCheck)) tweaks.UnlimitedShopCardRemoval = _unlimitedShopRemovalCheck.ButtonPressed;
             if (_autoRefillShopCheck != null && GodotObject.IsInstanceValid(_autoRefillShopCheck)) tweaks.AutoRefillShop = _autoRefillShopCheck.ButtonPressed;
+            if (_unlimitedCardUpgradesCheck != null && GodotObject.IsInstanceValid(_unlimitedCardUpgradesCheck)) tweaks.UnlimitedCardUpgrades = _unlimitedCardUpgradesCheck.ButtonPressed;
 
             if (tweaks.EndlessMode != null)
             {
@@ -3018,6 +3030,7 @@ public partial class ModSettingsDialog : CanvasLayer
         snap.PreRunTweaks.CardRewardPickCount = tweaks.CardRewardPickCount;
         snap.PreRunTweaks.UnlimitedShopCardRemoval = tweaks.UnlimitedShopCardRemoval;
         snap.PreRunTweaks.AutoRefillShop = tweaks.AutoRefillShop;
+        snap.PreRunTweaks.UnlimitedCardUpgrades = tweaks.UnlimitedCardUpgrades;
         snap.PreRunTweaks.GameSpeedMultiplier = tweaks.GameSpeedMultiplier;
         if (snap.PreRunTweaks.EndlessMode != null && tweaks.EndlessMode != null)
         {

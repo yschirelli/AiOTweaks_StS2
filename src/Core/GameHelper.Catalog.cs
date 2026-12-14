@@ -1564,11 +1564,12 @@ public static partial class GameHelper
 
             if (card.EnergyCost != null)
             {
-                string energyCostText = card.EnergyCost.CostsX 
-                    ? "X" 
-                    : (card.EnergyCost.HasLocalModifiers 
-                        ? card.EnergyCost.GetResolved().ToString() 
-                        : (card.EnergyCost.Canonical >= 0 ? card.EnergyCost.Canonical.ToString() : "Unplayable"));
+                int baseCost = card.EnergyCost.GetWithModifiers(MegaCrit.Sts2.Core.Entities.Cards.CostModifiers.None);
+                string energyCostText = card.EnergyCost.CostsX
+                    ? "X"
+                    : (card.EnergyCost.HasLocalModifiers
+                        ? card.EnergyCost.GetResolved().ToString()
+                        : (baseCost >= 0 ? baseCost.ToString() : "Unplayable"));
                 sb.AppendLine($"[color=#87CEEB]Cost: {energyCostText}[/color]");
             }
             if (card.HasStarCostX)
@@ -1577,7 +1578,7 @@ public static partial class GameHelper
             }
             else if (card.CurrentStarCost > 0 || card.CanonicalStarCost > 0)
             {
-                sb.AppendLine($"[color=#EFC851]Stars: {(card.CurrentStarCost > 0 ? card.CurrentStarCost : card.CanonicalStarCost)}[/color]");
+                sb.AppendLine($"[color=#EFC851]Stars: {(card.CurrentStarCost >= 0 ? card.CurrentStarCost : card.CanonicalStarCost)}[/color]");
             }
 
             string desc = GetCardDescription(card);

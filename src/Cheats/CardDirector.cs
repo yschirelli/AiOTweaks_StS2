@@ -665,6 +665,7 @@ public static class CardDirector
 
     private static void SyncCardUpgradeLevel(CardModel target, int targetLevel)
     {
+        using var _ = CardUpgradeHooks.EnterUnlimitedUpgradeScope();
         targetLevel = Math.Max(0, targetLevel);
         while (target.CurrentUpgradeLevel < targetLevel)
         {
@@ -686,20 +687,24 @@ public static class CardDirector
     /// </summary>
     public static bool UpgradeCard(CardModel card, int levels = 1)
     {
-        if (card == null) return false;
+        if (card == null || card.MaxUpgradeLevel <= 0) return false;
         int steps = Math.Clamp(levels, 1, 100);
         string cardName = card.GetType().Name;
         try
         {
-            for (int i = 0; i < steps; i++)
+            int targetLevel;
+            using (CardUpgradeHooks.EnterUnlimitedUpgradeScope())
             {
-                card.UpgradeInternal();
-                card.FinalizeUpgradeInternal();
-            }
-            int targetLevel = card.CurrentUpgradeLevel;
-            card.Pile?.InvokeContentsChanged();
+                for (int i = 0; i < steps; i++)
+                {
+                    card.UpgradeInternal();
+                    card.FinalizeUpgradeInternal();
+                }
+                targetLevel = card.CurrentUpgradeLevel;
+                card.Pile?.InvokeContentsChanged();
 
-            SyncLinkedCards(card, linked => SyncCardUpgradeLevel(linked, targetLevel));
+                SyncLinkedCards(card, linked => SyncCardUpgradeLevel(linked, targetLevel));
+            }
             GameHelper.RefreshAllVisibleCards();
             OnDeckChanged?.Invoke();
             ModLogger.Info($"Card '{cardName}' upgraded (+{steps} -> +{targetLevel}).");
@@ -1204,61 +1209,65 @@ public static class CardDirector
             int adjusted = 0;
             var targetLevels = new Dictionary<CardModel, int>();
 
-            foreach (var card in cards.Where(c => c != null).Distinct().ToList())
+            using (CardUpgradeHooks.EnterUnlimitedUpgradeScope())
             {
-                try
+                foreach (var card in cards.Where(c => c != null).Distinct().ToList())
                 {
-                    if (delta > 0)
+                    try
                     {
-                        for (int i = 0; i < steps; i++)
+                        if (delta > 0)
                         {
-                            card.UpgradeInternal();
-                            card.FinalizeUpgradeInternal();
+                            if (card.MaxUpgradeLevel <= 0) continue;
+                            for (int i = 0; i < steps; i++)
+                            {
+                                card.UpgradeInternal();
+                                card.FinalizeUpgradeInternal();
+                            }
+                            targetLevels[card] = card.CurrentUpgradeLevel;
+                            adjusted++;
                         }
-                        targetLevels[card] = card.CurrentUpgradeLevel;
-                        adjusted++;
+                        else if (card.CurrentUpgradeLevel > 0)
+                        {
+                            int down = Math.Min(steps, card.CurrentUpgradeLevel);
+                            card.DowngradeInternal(down);
+                            if (RunTweaksSaveManager.TryGetCustomCardCost(card, out int customCost))
+                            {
+                                card.EnergyCost?.SetCustomBaseCost(customCost);
+                            }
+                            targetLevels[card] = card.CurrentUpgradeLevel;
+                            adjusted++;
+                        }
                     }
-                    else if (card.CurrentUpgradeLevel > 0)
+                    catch (Exception ex)
                     {
-                        int down = Math.Min(steps, card.CurrentUpgradeLevel);
-                        card.DowngradeInternal(down);
-                        if (RunTweaksSaveManager.TryGetCustomCardCost(card, out int customCost))
-                        {
-                            card.EnergyCost?.SetCustomBaseCost(customCost);
-                        }
-                        targetLevels[card] = card.CurrentUpgradeLevel;
-                        adjusted++;
+                        ModLogger.Debug($"Skipped adjusting '{card.GetType().Name}': {ex.Message}");
                     }
                 }
-                catch (Exception ex)
-                {
-                    ModLogger.Debug($"Skipped adjusting '{card.GetType().Name}': {ex.Message}");
-                }
-            }
 
-            if (targetLevels.Count > 0 && player?.PlayerCombatState?.AllCards != null)
-            {
-                var touchedPiles = new HashSet<CardPile>();
-                foreach (var combatCard in player.PlayerCombatState.AllCards)
+                if (targetLevels.Count > 0 && player?.PlayerCombatState?.AllCards != null)
                 {
-                    if (combatCard == null) continue;
-                    int? desired = null;
-                    if (combatCard.DeckVersion != null && targetLevels.TryGetValue(combatCard.DeckVersion, out int dl)) desired = dl;
-                    else if (combatCard.CloneOf != null && targetLevels.TryGetValue(combatCard.CloneOf, out int cl)) desired = cl;
-
-                    if (desired.HasValue && combatCard.CurrentUpgradeLevel != desired.Value)
+                    var touchedPiles = new HashSet<CardPile>();
+                    foreach (var combatCard in player.PlayerCombatState.AllCards)
                     {
-                        try
+                        if (combatCard == null) continue;
+                        int? desired = null;
+                        if (combatCard.DeckVersion != null && targetLevels.TryGetValue(combatCard.DeckVersion, out int dl)) desired = dl;
+                        else if (combatCard.CloneOf != null && targetLevels.TryGetValue(combatCard.CloneOf, out int cl)) desired = cl;
+
+                        if (desired.HasValue && combatCard.CurrentUpgradeLevel != desired.Value)
                         {
-                            SyncCardUpgradeLevel(combatCard, desired.Value);
-                            if (combatCard.Pile != null) touchedPiles.Add(combatCard.Pile);
+                            try
+                            {
+                                SyncCardUpgradeLevel(combatCard, desired.Value);
+                                if (combatCard.Pile != null) touchedPiles.Add(combatCard.Pile);
+                            }
+                            catch { }
                         }
-                        catch { }
                     }
-                }
-                foreach (var pile in touchedPiles)
-                {
-                    try { pile.InvokeContentsChanged(); } catch { }
+                    foreach (var pile in touchedPiles)
+                    {
+                        try { pile.InvokeContentsChanged(); } catch { }
+                    }
                 }
             }
 
@@ -1330,38 +1339,29 @@ public static class CardDirector
                 return 0;
             }
 
-            int removed = 0;
+            var deckMatches = new HashSet<CardModel>();
             if (player.Deck?.Cards != null)
             {
-                var deckMatches = player.Deck.Cards
-                    .Where(c => c != null && (c.Type == CardType.Curse || c.Type == CardType.Status))
-                    .ToList();
-                foreach (var card in deckMatches)
+                foreach (var c in player.Deck.Cards)
                 {
-                    if (RemoveCard(card))
+                    if (c != null && (c.Type == CardType.Curse || c.Type == CardType.Status))
                     {
-                        removed++;
+                        deckMatches.Add(c);
                     }
                 }
             }
 
+            var matches = new List<CardModel>(deckMatches);
             if (player.PlayerCombatState != null)
             {
-                var combatMatches = player.PlayerCombatState.AllPiles
+                matches.AddRange(player.PlayerCombatState.AllPiles
                     .Where(p => p?.Cards != null)
                     .SelectMany(p => p.Cards)
-                    .Where(c => c != null && (c.Type == CardType.Curse || c.Type == CardType.Status))
-                    .Distinct()
-                    .ToList();
-                foreach (var card in combatMatches)
-                {
-                    if (RemoveCard(card))
-                    {
-                        removed++;
-                    }
-                }
+                    .Where(c => c != null && (c.Type == CardType.Curse || c.Type == CardType.Status) &&
+                                (c.DeckVersion == null || !deckMatches.Contains(c.DeckVersion))));
             }
 
+            int removed = RemoveCards(matches);
             ModLogger.Info($"Removed {removed} Curse/Status cards.");
             return removed;
         }
@@ -1369,30 +1369,6 @@ public static class CardDirector
         {
             ModLogger.Error("Failed to remove curses and statuses", ex);
             return 0;
-        }
-    }
-
-    /// <summary>
-    /// Sets a card's energy cost for the remainder of the current combat.
-    /// </summary>
-    public static bool SetCardCombatCost(CardModel card, int cost)
-    {
-        if (card == null) return false;
-        try
-        {
-            int safeCost = Math.Max(0, cost);
-            card.EnergyCost?.SetThisCombat(safeCost, false);
-            card.Pile?.InvokeContentsChanged();
-            SyncLinkedCards(card, linked => linked.EnergyCost?.SetThisCombat(safeCost, false));
-            GameHelper.RefreshAllVisibleCards();
-            OnDeckChanged?.Invoke();
-            ModLogger.Info($"Set combat energy cost of '{card.GetType().Name}' to {safeCost}.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            ModLogger.Error($"Failed to set combat cost for '{card.GetType().Name}'", ex);
-            return false;
         }
     }
 
@@ -1408,7 +1384,7 @@ public static class CardDirector
             void ApplyCost(CardModel target)
             {
                 target.EnergyCost?.SetCustomBaseCost(safeCost);
-                if (target.EnergyCost != null && (target.EnergyCost.HasLocalModifiers || GameHelper.IsInCombat()))
+                if (target.EnergyCost != null && target.EnergyCost.HasLocalModifiers)
                 {
                     target.EnergyCost.SetThisCombat(safeCost, false);
                 }
@@ -1445,6 +1421,11 @@ public static class CardDirector
                 if (target.CurrentUpgradeLevel > 0)
                 {
                     target.DowngradeInternal(0);
+                }
+                if (target.EnergyCost != null && target.EnergyCost.HasLocalModifiers)
+                {
+                    int resolvedBase = Math.Max(0, target.EnergyCost.GetWithModifiers(CostModifiers.None));
+                    target.EnergyCost.SetThisCombat(resolvedBase, false);
                 }
             }
 
@@ -1500,6 +1481,7 @@ public static class CardDirector
         {
             try
             {
+                using var _ = CardUpgradeHooks.EnterUnlimitedUpgradeScope();
                 while (clone.CurrentUpgradeLevel < source.CurrentUpgradeLevel)
                 {
                     clone.UpgradeInternal();
@@ -1566,6 +1548,11 @@ public static class CardDirector
             if (deckCopy == null) return false;
 
             player.Deck.AddInternal(deckCopy, -1, false);
+            if (RunTweaksSaveManager.TryGetCustomCardCost(card, out int customDeckCost))
+            {
+                try { deckCopy.EnergyCost?.SetCustomBaseCost(customDeckCost); } catch { }
+                RunTweaksSaveManager.RecordCustomCardCost(deckCopy, customDeckCost);
+            }
             player.Deck.InvokeContentsChanged();
             player.Deck.InvokeCardAddFinished();
 
