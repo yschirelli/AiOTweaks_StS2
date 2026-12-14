@@ -180,11 +180,12 @@ public static class CardDirector
                 var newCard = GameHelper.CreateCardForPlayer(canonical, player);
                 if (newCard != null)
                 {
-                    if (upgraded)
+                    if (upgraded && newCard.MaxUpgradeLevel > 0)
                     {
                         try
                         {
                             newCard.UpgradeInternal();
+                            newCard.FinalizeUpgradeInternal();
                             ModLogger.Verbose("CardDirector", $"Upgraded new card instance: {newCard.GetType().Name} (IsUpgraded={newCard.IsUpgraded})");
                         }
                         catch (Exception ex)
@@ -211,9 +212,10 @@ public static class CardDirector
                             var combatCard = GameHelper.CreateCombatCardForPlayer(canonical, player);
                             if (combatCard != null)
                             {
-                                if (upgraded && !combatCard.IsUpgraded)
+                                if (upgraded && !combatCard.IsUpgraded && combatCard.MaxUpgradeLevel > 0)
                                 {
                                     combatCard.UpgradeInternal();
+                                    combatCard.FinalizeUpgradeInternal();
                                 }
                                 combatCard.DeckVersion = newCard;
 
@@ -1619,6 +1621,7 @@ public static class CardDirector
         try
         {
             await CardCmd.TransformToRandom(card, rng, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.HorizontalLayout);
+            RunTweaksSaveManager.SyncCustomCardCostsToSnapshot(GameHelper.GetActivePlayer());
             GameHelper.RefreshAllVisibleCards();
             OnDeckChanged?.Invoke();
         }

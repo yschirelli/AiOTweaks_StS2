@@ -113,4 +113,13 @@ public static class ModMath
         decimal scaled = originalOdds * (decimal)Math.Max(0f, multiplier);
         return Math.Clamp(scaled, 0m, 1m);
     }
+
+    public const int UnlimitedMaxUpgradeLevel = 999999999;
+
+    public static int ComputeEffectiveMaxUpgradeLevel(int vanillaMax, int currentLevel, bool bypassActive, bool unlimitedTweak)
+    {
+        if (vanillaMax <= 0) return vanillaMax;
+        if (bypassActive || unlimitedTweak) return UnlimitedMaxUpgradeLevel;
+        return currentLevel > vanillaMax ? currentLevel : vanillaMax;
+    }
 }

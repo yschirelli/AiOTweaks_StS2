@@ -118,7 +118,7 @@ public static class FreeMapNavigationHooks
         {
             if (RunTweaksSaveManager.IsFreeMapNavigationActive())
             {
-                GameHelper.EnsureCustomRunMode();
+                RunTweaksSaveManager.EnsureActiveRunMarkedCustomIfNeeded();
             }
         }
     }

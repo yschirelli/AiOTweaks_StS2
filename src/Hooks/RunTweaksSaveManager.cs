@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -12,6 +13,7 @@ using AIOTweaks.Core.State;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
@@ -342,7 +344,15 @@ public static class RunTweaksSaveManager
         if (ActiveSnapshot?.PreRunTweaks != null)
         {
             ActiveSnapshot.PreRunTweaks.FreeMapNavigation = enabled;
+            if (enabled)
+            {
+                EnsureActiveRunMarkedCustomIfNeeded();
+            }
             SaveActiveSnapshot();
+        }
+        else if (enabled)
+        {
+            GameHelper.EnsureCustomRunMode();
         }
         ModLogger.Debug($"RunTweaksSaveManager: FreeMapNavigation set to {enabled} (ActiveSnapshot={(ActiveSnapshot != null ? "updated" : "none")})");
     }
@@ -443,6 +453,23 @@ public static class RunTweaksSaveManager
             }
         }
 
+        var previous = ActiveSnapshot.CustomCardCosts;
+        if (previous != null && previous.Count == entries.Count)
+        {
+            bool identical = true;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (previous[i].DeckIndex != entries[i].DeckIndex ||
+                    previous[i].Cost != entries[i].Cost ||
+                    !string.Equals(previous[i].CardType, entries[i].CardType, StringComparison.OrdinalIgnoreCase))
+                {
+                    identical = false;
+                    break;
+                }
+            }
+            if (identical) return;
+        }
+
         ActiveSnapshot.CustomCardCosts = entries;
         if (saveToDisk)
         {
@@ -456,15 +483,7 @@ public static class RunTweaksSaveManager
         var entries = ActiveSnapshot?.CustomCardCosts;
         if (entries == null || entries.Count == 0 || runState?.Players == null) return;
 
-        MegaCrit.Sts2.Core.Entities.Players.Player? player = null;
-        foreach (var p in runState.Players)
-        {
-            if (p != null)
-            {
-                player = p;
-                break;
-            }
-        }
+        var player = LocalContext.GetMe(runState.Players) ?? runState.Players.FirstOrDefault(p => p != null);
 
         var deckCards = player?.Deck?.Cards;
         if (deckCards == null || deckCards.Count == 0) return;

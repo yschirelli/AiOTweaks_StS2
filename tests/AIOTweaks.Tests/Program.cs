@@ -712,5 +712,15 @@ Run("ConsoleHelper: GetSuggestions and ApplySuggestion handle commands, multi-ar
     AssertEqual("attr Strike Exhaust remove", ConsoleHelper.ApplySuggestion(arg2, arg2.Matches[0]));
 });
 
+Run("ModMath: ComputeEffectiveMaxUpgradeLevel respects un-upgradable cards, bypass, tweak, and overleveled titles", () =>
+{
+    AssertEqual(0, ModMath.ComputeEffectiveMaxUpgradeLevel(0, 0, bypassActive: true, unlimitedTweak: true));
+    AssertEqual(-1, ModMath.ComputeEffectiveMaxUpgradeLevel(-1, 0, bypassActive: true, unlimitedTweak: true));
+    AssertEqual(1, ModMath.ComputeEffectiveMaxUpgradeLevel(1, 0, bypassActive: false, unlimitedTweak: false));
+    AssertEqual(ModMath.UnlimitedMaxUpgradeLevel, ModMath.ComputeEffectiveMaxUpgradeLevel(1, 0, bypassActive: true, unlimitedTweak: false));
+    AssertEqual(ModMath.UnlimitedMaxUpgradeLevel, ModMath.ComputeEffectiveMaxUpgradeLevel(1, 0, bypassActive: false, unlimitedTweak: true));
+    AssertEqual(3, ModMath.ComputeEffectiveMaxUpgradeLevel(1, 3, bypassActive: false, unlimitedTweak: false));
+});
+
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

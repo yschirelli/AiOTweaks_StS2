@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading.Tasks;
 using HarmonyLib;
+using AIOTweaks.Core;
 using AIOTweaks.Core.Logging;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Saves;
@@ -141,6 +142,17 @@ public static class SaveSerializationHooks
         public static void Prefix(AbstractRoom? preFinishedRoom, bool saveProgress)
         {
             ModLogger.Debug($"[SaveSerializationHooks] SaveManager.SaveRun called (room={preFinishedRoom?.GetType().Name ?? "null"}, saveProgress={saveProgress}).");
+            try
+            {
+                if (RunTweaksSaveManager.HasActiveRunSnapshot)
+                {
+                    RunTweaksSaveManager.SyncCustomCardCostsToSnapshot(GameHelper.GetActivePlayer(), saveToDisk: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Debug($"[SaveSerializationHooks] Custom card cost sync notice: {ex.Message}");
+            }
         }
 
         [HarmonyPostfix]

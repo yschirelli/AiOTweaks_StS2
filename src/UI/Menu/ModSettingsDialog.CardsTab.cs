@@ -18,7 +18,6 @@ public partial class ModSettingsDialog : CanvasLayer
     private TabContainer? _cardsSubTabs;
     private Action? _syncDefaultCardPoolFilter;
     private bool _hasUserEditedPoolFilter = false;
-    private Button? _addSelectedCardsBtn;
     private Button? _addSelectedToHandBtn;
     private readonly Dictionary<string, HashSet<MegaCrit.Sts2.Core.Models.CardModel>> _selectedPileCards = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<MegaCrit.Sts2.Core.Models.CardModel>> _currentPileCards = new(StringComparer.OrdinalIgnoreCase);
@@ -80,82 +79,23 @@ public partial class ModSettingsDialog : CanvasLayer
                 : new Color(0.14f, 0.15f, 0.20f, 0.95f);
         }
 
-        void UpdateCatalogSelectionButtons()
-        {
-            int count = _availableCardEntries.Count(e => e.SelectCheckBox?.ButtonPressed == true);
-            if (_addSelectedCardsBtn != null && GodotObject.IsInstanceValid(_addSelectedCardsBtn))
+        var (_, updateCatalogSelectionButtons, setCatalogChecked) = AddCatalogSelectionToolbar(
+            titleBox,
+            _availableCardEntries,
+            "cards",
+            "Add Selected Cards",
+            "Add all selected cards to your Master Deck (and Draw Pile in combat)",
+            "your deck",
+            ApplyCatalogCardBorder,
+            ids => CardDirector.AddCardsToDeck(ids),
+            count =>
             {
-                _addSelectedCardsBtn.Text = $"Add Selected ({count})";
-                _addSelectedCardsBtn.Disabled = count == 0;
-            }
-            if (_addSelectedToHandBtn != null && GodotObject.IsInstanceValid(_addSelectedToHandBtn))
-            {
-                _addSelectedToHandBtn.Text = $"+Hand ({count})";
-                _addSelectedToHandBtn.Disabled = count == 0 || !GameHelper.IsInCombat();
-            }
-        }
-
-        void SetCatalogEntriesChecked(bool checkOnlyVisible)
-        {
-            foreach (var entry in _availableCardEntries)
-            {
-                bool target = checkOnlyVisible ? (entry.Container.Visible ? true : entry.SelectCheckBox?.ButtonPressed == true) : false;
-                if (entry.SelectCheckBox != null && entry.SelectCheckBox.ButtonPressed != target)
+                if (_addSelectedToHandBtn != null && GodotObject.IsInstanceValid(_addSelectedToHandBtn))
                 {
-                    entry.SelectCheckBox.SetPressedNoSignal(target);
+                    _addSelectedToHandBtn.Text = $"+Hand ({count})";
+                    _addSelectedToHandBtn.Disabled = count == 0 || !GameHelper.IsInCombat();
                 }
-                if (entry.CardStyle != null)
-                {
-                    ApplyCatalogCardBorder(entry.CardStyle, target);
-                }
-            }
-            UpdateCatalogSelectionButtons();
-        }
-
-        var selectAllBtn = new Button { Text = "Select All", TooltipText = "Select all currently filtered cards" };
-        selectAllBtn.Pressed += () => SetCatalogEntriesChecked(checkOnlyVisible: true);
-        titleBox.AddChild(selectAllBtn);
-
-        var unselectAllBtn = new Button { Text = "Unselect All", TooltipText = "Clear card selection" };
-        unselectAllBtn.Pressed += () => SetCatalogEntriesChecked(checkOnlyVisible: false);
-        titleBox.AddChild(unselectAllBtn);
-
-        _addSelectedCardsBtn = new Button
-        {
-            Text = "Add Selected (0)",
-            Icon = ModIcons.Get("add", new Color(0.45f, 0.95f, 0.65f)),
-            Disabled = true,
-            TooltipText = "Add all selected cards to your Master Deck (and Draw Pile in combat)"
-        };
-        _addSelectedCardsBtn.Pressed += () =>
-        {
-            var selectedIds = _availableCardEntries
-                .Where(e => e.SelectCheckBox?.ButtonPressed == true)
-                .Select(e => e.Id)
-                .ToList();
-            if (selectedIds.Count == 0) return;
-
-            void DoAdd()
-            {
-                CardDirector.AddCardsToDeck(selectedIds);
-                SetCatalogEntriesChecked(checkOnlyVisible: false);
-            }
-
-            if (selectedIds.Count > 15)
-            {
-                ShowConfirmModal(
-                    "Add Selected Cards",
-                    $"Add {selectedIds.Count} selected cards to your deck?",
-                    DoAdd,
-                    confirmText: $"Add {selectedIds.Count}",
-                    isDestructive: false);
-            }
-            else
-            {
-                DoAdd();
-            }
-        };
-        titleBox.AddChild(_addSelectedCardsBtn);
+            });
 
         _addSelectedToHandBtn = new Button
         {
@@ -172,7 +112,7 @@ public partial class ModSettingsDialog : CanvasLayer
                 .ToList();
             if (selectedIds.Count == 0) return;
             CardDirector.SpawnCardsInHand(selectedIds);
-            SetCatalogEntriesChecked(checkOnlyVisible: false);
+            setCatalogChecked(false);
         };
         titleBox.AddChild(_addSelectedToHandBtn);
 
@@ -307,7 +247,7 @@ public partial class ModSettingsDialog : CanvasLayer
             selectCb.Toggled += active =>
             {
                 ApplyCatalogCardBorder(style, active);
-                UpdateCatalogSelectionButtons();
+                updateCatalogSelectionButtons();
             };
             selectRow.AddChild(selectCb);
             cardVbox.AddChild(selectRow);

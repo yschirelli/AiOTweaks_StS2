@@ -15,7 +15,6 @@ namespace AIOTweaks.UI.Menu;
 
 public partial class ModSettingsDialog : CanvasLayer
 {
-    private Button? _addSelectedRelicsBtn;
     private Button? _removeSelectedRelicsBtn;
     private readonly HashSet<MegaCrit.Sts2.Core.Models.RelicModel> _selectedEquippedRelics = new();
     private readonly List<MegaCrit.Sts2.Core.Models.RelicModel> _currentEquippedRelics = new();
@@ -65,77 +64,15 @@ public partial class ModSettingsDialog : CanvasLayer
                 : new Color(0.12f, 0.12f, 0.18f, 0.95f);
         }
 
-        void UpdateCatalogRelicButtons()
-        {
-            int count = _availableRelicEntries.Count(e => e.SelectCheckBox?.ButtonPressed == true);
-            if (_addSelectedRelicsBtn != null && GodotObject.IsInstanceValid(_addSelectedRelicsBtn))
-            {
-                _addSelectedRelicsBtn.Text = $"Add Selected ({count})";
-                _addSelectedRelicsBtn.Disabled = count == 0;
-            }
-        }
-
-        void SetCatalogRelicsChecked(bool checkOnlyVisible)
-        {
-            foreach (var entry in _availableRelicEntries)
-            {
-                bool target = checkOnlyVisible ? (entry.Container.Visible ? true : entry.SelectCheckBox?.ButtonPressed == true) : false;
-                if (entry.SelectCheckBox != null && entry.SelectCheckBox.ButtonPressed != target)
-                {
-                    entry.SelectCheckBox.SetPressedNoSignal(target);
-                }
-                if (entry.CardStyle != null)
-                {
-                    ApplyCatalogRelicBorder(entry.CardStyle, target);
-                }
-            }
-            UpdateCatalogRelicButtons();
-        }
-
-        var selectAllBtn = new Button { Text = "Select All", TooltipText = "Select all currently filtered relics" };
-        selectAllBtn.Pressed += () => SetCatalogRelicsChecked(checkOnlyVisible: true);
-        titleBox.AddChild(selectAllBtn);
-
-        var unselectAllBtn = new Button { Text = "Unselect All", TooltipText = "Clear relic selection" };
-        unselectAllBtn.Pressed += () => SetCatalogRelicsChecked(checkOnlyVisible: false);
-        titleBox.AddChild(unselectAllBtn);
-
-        _addSelectedRelicsBtn = new Button
-        {
-            Text = "Add Selected (0)",
-            Icon = ModIcons.Get("add", new Color(0.45f, 0.95f, 0.65f)),
-            Disabled = true,
-            TooltipText = "Add all selected relics to your inventory"
-        };
-        _addSelectedRelicsBtn.Pressed += () =>
-        {
-            var selectedIds = _availableRelicEntries
-                .Where(e => e.SelectCheckBox?.ButtonPressed == true)
-                .Select(e => e.Id)
-                .ToList();
-            if (selectedIds.Count == 0) return;
-
-            void DoAdd()
-            {
-                RelicDirector.AddRelics(selectedIds);
-                SetCatalogRelicsChecked(checkOnlyVisible: false);
-            }
-
-            if (selectedIds.Count > 15)
-            {
-                ShowConfirmModal(
-                    "Add Selected Relics",
-                    $"Add {selectedIds.Count} selected relics to your inventory?",
-                    DoAdd,
-                    confirmText: $"Add {selectedIds.Count}",
-                    isDestructive: false);
-            }
-            else
-            {
-                DoAdd();
-            }
-        };
-        titleBox.AddChild(_addSelectedRelicsBtn);
+        var (_, updateCatalogRelicButtons, _) = AddCatalogSelectionToolbar(
+            titleBox,
+            _availableRelicEntries,
+            "relics",
+            "Add Selected Relics",
+            "Add all selected relics to your inventory",
+            "your inventory",
+            ApplyCatalogRelicBorder,
+            ids => RelicDirector.AddRelics(ids));
         root.AddChild(titleBox);
 
         var searchRow = new HBoxContainer();
@@ -215,7 +152,7 @@ public partial class ModSettingsDialog : CanvasLayer
             selectCb.Toggled += active =>
             {
                 ApplyCatalogRelicBorder(style, active);
-                UpdateCatalogRelicButtons();
+                updateCatalogRelicButtons();
             };
             row.AddChild(selectCb);
 

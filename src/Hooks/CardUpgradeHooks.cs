@@ -1,4 +1,5 @@
 using System;
+using AIOTweaks.Core;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Models;
 
@@ -11,7 +12,7 @@ namespace AIOTweaks.Hooks;
 /// </summary>
 public static class CardUpgradeHooks
 {
-    public const int UnlimitedMaxUpgradeLevel = 999999999;
+    public const int UnlimitedMaxUpgradeLevel = ModMath.UnlimitedMaxUpgradeLevel;
 
     [ThreadStatic]
     private static int _bypassDepth;
@@ -52,18 +53,9 @@ public static class CardModelMaxUpgradeLevelPatch
     [HarmonyPostfix]
     public static void Postfix(CardModel __instance, ref int __result)
     {
-        if (__result <= 0) return;
-
-        if (CardUpgradeHooks.IsUnlimitedUpgradeActive ||
-            RunTweaksSaveManager.GetEffectivePreRunTweaks()?.UnlimitedCardUpgrades == true)
-        {
-            __result = CardUpgradeHooks.UnlimitedMaxUpgradeLevel;
-        }
-        else if (__instance != null && __instance.CurrentUpgradeLevel > __result)
-        {
-            // Lets CardModel.Title display "+2", "+3", etc. while keeping IsUpgradable false at vanilla Rest Sites.
-            __result = __instance.CurrentUpgradeLevel;
-        }
+        int currentLevel = __instance?.CurrentUpgradeLevel ?? 0;
+        bool unlimitedTweak = RunTweaksSaveManager.GetEffectivePreRunTweaks()?.UnlimitedCardUpgrades == true;
+        __result = ModMath.ComputeEffectiveMaxUpgradeLevel(__result, currentLevel, CardUpgradeHooks.IsUnlimitedUpgradeActive, unlimitedTweak);
     }
 }
 
