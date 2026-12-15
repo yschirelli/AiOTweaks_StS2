@@ -266,7 +266,7 @@ public partial class ModSettingsDialog : CanvasLayer
                 }
             }
 
-            cardVbox.AddChild(BuildCardMediaRow(canonical, tex, fullTooltip));
+            cardVbox.AddChild(BuildCardMediaRow(canonical, tex));
 
             string cardTitle = !string.IsNullOrWhiteSpace(canonical?.Title) ? canonical.Title : c;
             var lbl = new FormattedTooltipLabel 
@@ -941,7 +941,7 @@ public partial class ModSettingsDialog : CanvasLayer
                 }
             }
             
-            vbox.AddChild(BuildCardMediaRow(c, tex, fullTooltip));
+            vbox.AddChild(BuildCardMediaRow(c, tex));
 
             bool isInHand = false;
             if (inCombat && handCards != null)
@@ -1683,8 +1683,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private static HBoxContainer BuildCardMediaRow(
         MegaCrit.Sts2.Core.Models.CardModel? card,
-        Texture2D? portraitTex,
-        string fullTooltip)
+        Texture2D? portraitTex)
     {
         var mediaRow = new HBoxContainer
         {
@@ -1704,7 +1703,6 @@ public partial class ModSettingsDialog : CanvasLayer
                 CustomMinimumSize = new Vector2(96, 106),
                 SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
                 SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-                TooltipText = fullTooltip,
                 MouseFilter = Control.MouseFilterEnum.Pass
             });
         }

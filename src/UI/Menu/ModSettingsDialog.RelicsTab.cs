@@ -435,14 +435,40 @@ public partial class ModSettingsDialog : CanvasLayer
                     };
                     textVBox.AddChild(nameLabel);
 
-                    string statusText = relic.ShowCounter ? $"Counter: {relic.DisplayAmount}" : (relic.StackCount > 1 ? $"x{relic.StackCount}" : relic.Rarity.ToString());
-                    var subLabel = new Label
+                    if (RelicDirector.CanEditRelicCounter(relic))
                     {
-                        Text = statusText,
-                        Modulate = new Color(0.7f, 0.75f, 0.85f, 0.85f),
-                        MouseFilter = Control.MouseFilterEnum.Pass
-                    };
-                    textVBox.AddChild(subLabel);
+                        var counterRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Pass };
+                        counterRow.AddThemeConstantOverride("separation", 4);
+                        counterRow.AddChild(new Label
+                        {
+                            Text = "Counter:",
+                            Modulate = new Color(0.7f, 0.75f, 0.85f, 0.85f),
+                            MouseFilter = Control.MouseFilterEnum.Pass
+                        });
+                        var counterSpin = new SpinBox
+                        {
+                            MinValue = 0,
+                            MaxValue = 9999,
+                            Step = 1,
+                            Value = Math.Max(0, relic.DisplayAmount),
+                            CustomMinimumSize = new Vector2(76, 0),
+                            TooltipText = $"Edit {relicName} counter"
+                        }.MakeNumericOnly();
+                        counterSpin.ValueChanged += val => RelicDirector.SetRelicCounter(capturedRelic, (int)val);
+                        counterRow.AddChild(counterSpin);
+                        textVBox.AddChild(counterRow);
+                    }
+                    else
+                    {
+                        string statusText = relic.ShowCounter ? $"Counter: {relic.DisplayAmount}" : (relic.StackCount > 1 ? $"x{relic.StackCount}" : relic.Rarity.ToString());
+                        var subLabel = new Label
+                        {
+                            Text = statusText,
+                            Modulate = new Color(0.7f, 0.75f, 0.85f, 0.85f),
+                            MouseFilter = Control.MouseFilterEnum.Pass
+                        };
+                        textVBox.AddChild(subLabel);
+                    }
                     row.AddChild(textVBox);
 
                     var rmBtn = new Button { Text = " Remove ", TooltipText = $"Remove {relicName}" };

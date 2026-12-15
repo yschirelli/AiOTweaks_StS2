@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using AIOTweaks.Core;
 using AIOTweaks.Core.Logging;
@@ -9,6 +10,7 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Saves.Runs;
 
 namespace AIOTweaks.Cheats;
 
@@ -19,6 +21,8 @@ namespace AIOTweaks.Cheats;
 public static class RelicDirector
 {
     public static event Action? OnRelicsChanged;
+    private static readonly MethodInfo? InvokeDisplayAmountChangedMethod =
+        typeof(RelicModel).GetMethod("InvokeDisplayAmountChanged", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
 
     /// <summary>
     /// Adds a relic directly to the active player's inventory.
@@ -266,6 +270,92 @@ public static class RelicDirector
         }
         ModLogger.Info("All player relics removed via RelicCmd.Remove.");
         OnRelicsChanged?.Invoke();
+    }
+
+    public static bool CanEditRelicCounter(RelicModel? relic)
+    {
+        return relic != null && relic.ShowCounter && FindCounterMember(relic) != null;
+    }
+
+    public static bool SetRelicCounter(RelicModel? relic, int value)
+    {
+        if (relic == null) return false;
+        var member = FindCounterMember(relic);
+        if (member == null) return false;
+
+        int safeValue = Math.Max(0, value);
+        try
+        {
+            if (member is PropertyInfo prop)
+            {
+                prop.SetValue(relic, safeValue);
+            }
+            else if (member is FieldInfo field)
+            {
+                field.SetValue(relic, safeValue);
+            }
+            else
+            {
+                return false;
+            }
+
+            InvokeDisplayAmountChangedMethod?.Invoke(relic, null);
+            ModLogger.Info($"Set counter of relic '{relic.GetType().Name}' to {safeValue}.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Error($"Failed to set counter for relic '{relic.GetType().Name}'", ex);
+            return false;
+        }
+    }
+
+    private static MemberInfo? FindCounterMember(RelicModel relic)
+    {
+        try
+        {
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            Type type = relic.GetType();
+            int display = relic.DisplayAmount;
+
+            static object? SafeGetValue(Func<object?> getter)
+            {
+                try { return getter(); } catch { return null; }
+            }
+
+            var savedProps = type.GetProperties(flags)
+                .Where(p => p.PropertyType == typeof(int) &&
+                            p.CanRead &&
+                            p.CanWrite &&
+                            p.GetIndexParameters().Length == 0 &&
+                            p.IsDefined(typeof(SavedPropertyAttribute), inherit: true))
+                .ToList();
+            if (savedProps.Count > 0)
+            {
+                return savedProps.FirstOrDefault(p => Equals(SafeGetValue(() => p.GetValue(relic)), display)) ?? savedProps[0];
+            }
+
+            var declaredProps = type.GetProperties(flags | BindingFlags.DeclaredOnly)
+                .Where(p => p.PropertyType == typeof(int) &&
+                            p.CanRead &&
+                            p.CanWrite &&
+                            p.GetIndexParameters().Length == 0 &&
+                            p.Name != nameof(RelicModel.StackCount) &&
+                            p.Name != nameof(RelicModel.DisplayAmount))
+                .ToList();
+            if (declaredProps.Count > 0)
+            {
+                return declaredProps.FirstOrDefault(p => Equals(SafeGetValue(() => p.GetValue(relic)), display)) ?? declaredProps[0];
+            }
+
+            return type.GetFields(flags | BindingFlags.DeclaredOnly)
+                .Where(f => f.FieldType == typeof(int) && !f.IsInitOnly)
+                .FirstOrDefault(f => Equals(SafeGetValue(() => f.GetValue(relic)), display));
+        }
+        catch
+        {
+            return null;
+        }
     }
 }
 
