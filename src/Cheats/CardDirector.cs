@@ -24,6 +24,7 @@ namespace AIOTweaks.Cheats;
 public static class CardDirector
 {
     public static event Action? OnDeckChanged;
+    private static bool _isTransformingCard;
 
     private static bool CardMatchesId(CardModel? card, string cardId)
     {
@@ -1592,7 +1593,7 @@ public static class CardDirector
     /// </summary>
     public static bool TransformCardRandom(CardModel card)
     {
-        if (card == null) return false;
+        if (card == null || _isTransformingCard) return false;
         if (!card.IsTransformable || card.Pile == null)
         {
             ModLogger.Warn($"TransformCardRandom: Card '{card.GetType().Name}' is not transformable or has no host pile.");
@@ -1605,12 +1606,14 @@ public static class CardDirector
                 ?? (player?.RunState as RunState)?.Rng?.UpFront
                 ?? GameHelper.CreateRng((ulong)Environment.TickCount64, "AIOTweaksTransform");
 
+            _isTransformingCard = true;
             TaskHelper.RunSafely(TransformCardRandomAsync(card, rng));
             ModLogger.Info($"Transforming card '{card.GetType().Name}' randomly.");
             return true;
         }
         catch (Exception ex)
         {
+            _isTransformingCard = false;
             ModLogger.Error($"Failed to transform card '{card.GetType().Name}'", ex);
             return false;
         }
@@ -1618,9 +1621,14 @@ public static class CardDirector
 
     private static async System.Threading.Tasks.Task TransformCardRandomAsync(CardModel card, MegaCrit.Sts2.Core.Random.Rng rng)
     {
+        bool wasInHand = card.Pile?.Type == PileType.Hand;
         try
         {
-            await CardCmd.TransformToRandom(card, rng, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.HorizontalLayout);
+            await CardCmd.TransformToRandom(card, rng, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
+            if (wasInHand && NPlayerHand.Instance != null)
+            {
+                try { NPlayerHand.Instance.ForceRefreshCardIndices(); } catch { }
+            }
             RunTweaksSaveManager.SyncCustomCardCostsToSnapshot(GameHelper.GetActivePlayer());
             GameHelper.RefreshAllVisibleCards();
             OnDeckChanged?.Invoke();
@@ -1628,6 +1636,10 @@ public static class CardDirector
         catch (Exception ex)
         {
             ModLogger.Error($"Async TransformToRandom failed for '{card.GetType().Name}'", ex);
+        }
+        finally
+        {
+            _isTransformingCard = false;
         }
     }
 }

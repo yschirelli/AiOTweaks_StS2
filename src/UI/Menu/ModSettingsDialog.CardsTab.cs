@@ -24,7 +24,6 @@ public partial class ModSettingsDialog : CanvasLayer
     private readonly Dictionary<string, Dictionary<MegaCrit.Sts2.Core.Models.CardModel, (CheckBox Check, StyleBoxFlat Style)>> _pileTileWidgets = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Action> _updatePileSelectionButtons = new(StringComparer.OrdinalIgnoreCase);
     private static Texture2D? _cachedStarIcon;
-    private static bool _starIconLoaded;
 
     private Control BuildCardsTab()
     {
@@ -876,229 +875,239 @@ public partial class ModSettingsDialog : CanvasLayer
 
         foreach (var c in currentList)
         {
-            string fullTooltip = GameHelper.GetCardFullTooltip(c);
+            FormattedTooltipPanel? panel = null;
+            try
+            {
+                string fullTooltip = GameHelper.GetCardFullTooltip(c);
 
-            var panel = new FormattedTooltipPanel 
-            { 
-                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-                TooltipText = fullTooltip
-            };
-            bool isInitiallyChecked = selectedSet.Contains(c);
-            var style = new StyleBoxFlat
-            {
-                BorderWidthLeft = 1,
-                BorderWidthRight = 1,
-                BorderWidthTop = 1,
-                BorderWidthBottom = 1,
-                CornerRadiusTopLeft = 8,
-                CornerRadiusTopRight = 8,
-                CornerRadiusBottomLeft = 8,
-                CornerRadiusBottomRight = 8
-            };
-            ApplyPileCardBorder(style, isInitiallyChecked);
-            panel.AddThemeStyleboxOverride("panel", style);
-            
-            var margin = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Pass };
-            margin.AddThemeConstantOverride("margin_top", 8);
-            margin.AddThemeConstantOverride("margin_bottom", 8);
-            margin.AddThemeConstantOverride("margin_left", 8);
-            margin.AddThemeConstantOverride("margin_right", 8);
-            panel.AddChild(margin);
-
-            var vbox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Pass };
-            margin.AddChild(vbox);
-
-            var selectRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Pass };
-            var selectCb = new CheckBox
-            {
-                Text = "",
-                ButtonPressed = isInitiallyChecked,
-                TooltipText = "Select card for batch actions"
-            };
-            var capturedCard = c;
-            selectCb.Toggled += active =>
-            {
-                if (active) selectedSet.Add(capturedCard);
-                else selectedSet.Remove(capturedCard);
-                ApplyPileCardBorder(style, active);
-                _updatePileSelectionButtons.GetValueOrDefault(pileType)?.Invoke();
-            };
-            selectRow.AddChild(selectCb);
-            vbox.AddChild(selectRow);
-            tileWidgets[c] = (selectCb, style);
-            
-            Texture2D? tex = c.Portrait;
-            if (tex == null && !string.IsNullOrEmpty(c.PortraitPath))
-            {
-                try { tex = GD.Load<Texture2D>(c.PortraitPath); } catch {}
-            }
-            if (tex == null)
-            {
-                var texPath = GameHelper.GetCardPortraitPath(c.GetType().Name);
-                if (!string.IsNullOrEmpty(texPath))
+                panel = new FormattedTooltipPanel
                 {
-                    try { tex = GD.Load<Texture2D>(texPath); } catch {}
-                }
-            }
-            
-            vbox.AddChild(BuildCardMediaRow(c, tex));
-
-            bool isInHand = false;
-            if (inCombat && handCards != null)
-            {
-                if (pileType == "hand" || c.Pile == player.PlayerCombatState?.Hand)
-                {
-                    isInHand = true;
-                }
-                else if (isDeck)
-                {
-                    isInHand = handCards.Any(h => h != null && (
-                        h == c || 
-                        h.DeckVersion == c || 
-                        h.CloneOf == c || 
-                        (h.GetType() == c.GetType() && h.CurrentUpgradeLevel == c.CurrentUpgradeLevel)
-                    ));
-                }
-            }
-
-            string cardTitle = !string.IsNullOrWhiteSpace(c.Title) ? c.Title : c.GetType().Name;
-            if (c.IsUpgraded && !cardTitle.Contains('+'))
-            {
-                cardTitle += " (+)";
-            }
-            if (isInHand)
-            {
-                cardTitle += " (H)";
-            }
-
-            Color titleColor;
-            if (isInHand)
-            {
-                titleColor = new Color(0.4f, 1f, 0.9f);
-            }
-            else if (c.IsUpgraded)
-            {
-                titleColor = new Color(0.4f, 1f, 0.5f);
-            }
-            else
-            {
-                titleColor = new Color(1f, 1f, 1f);
-            }
-
-            var lbl = new FormattedTooltipLabel { 
-                Text = cardTitle, 
-                CustomMinimumSize = new Vector2(110, 24), 
-                ClipText = true, 
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Modulate = titleColor,
-                TooltipText = fullTooltip
-            };
-            vbox.AddChild(lbl);
-
-            if (c.Enchantment != null)
-            {
-                string enchName = !string.IsNullOrWhiteSpace(c.Enchantment.Title?.GetFormattedText()) 
-                    ? c.Enchantment.Title.GetFormattedText() 
-                    : c.Enchantment.GetType().Name;
-                string enchText = c.Enchantment.Amount > 1 
-                    ? $"{enchName} (x{c.Enchantment.Amount})" 
-                    : $"{enchName}";
-
-                var enchBadge = new FormattedTooltipLabel
-                {
-                    Text = enchText,
-                    CustomMinimumSize = new Vector2(110, 20),
-                    ClipText = true,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Modulate = new Color(0.9f, 0.65f, 1f),
+                    SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
                     TooltipText = fullTooltip
                 };
-                vbox.AddChild(enchBadge);
-            }
-
-            var actionGrid = new GridContainer 
-            { 
-                Columns = 2, 
-                SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter 
-            };
-            actionGrid.AddThemeConstantOverride("h_separation", 6);
-            actionGrid.AddThemeConstantOverride("v_separation", 4);
-
-            var targetCard = c;
-
-            if (isDeck)
-            {
-                if (inCombat)
+                bool isInitiallyChecked = selectedSet.Contains(c);
+                var style = new StyleBoxFlat
                 {
-                    var handBtn = new Button { Text = "+Hand", TooltipText = "Add copy to hand" };
-                    handBtn.Pressed += () => CardDirector.SpawnCardInHand(targetCard.GetType().Name);
+                    BorderWidthLeft = 1,
+                    BorderWidthRight = 1,
+                    BorderWidthTop = 1,
+                    BorderWidthBottom = 1,
+                    CornerRadiusTopLeft = 8,
+                    CornerRadiusTopRight = 8,
+                    CornerRadiusBottomLeft = 8,
+                    CornerRadiusBottomRight = 8
+                };
+                ApplyPileCardBorder(style, isInitiallyChecked);
+                panel.AddThemeStyleboxOverride("panel", style);
+
+                var margin = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Pass };
+                margin.AddThemeConstantOverride("margin_top", 8);
+                margin.AddThemeConstantOverride("margin_bottom", 8);
+                margin.AddThemeConstantOverride("margin_left", 8);
+                margin.AddThemeConstantOverride("margin_right", 8);
+                panel.AddChild(margin);
+
+                var vbox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Pass };
+                margin.AddChild(vbox);
+
+                var selectRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Pass };
+                var selectCb = new CheckBox
+                {
+                    Text = "",
+                    ButtonPressed = isInitiallyChecked,
+                    TooltipText = "Select card for batch actions"
+                };
+                var capturedCard = c;
+                selectCb.Toggled += active =>
+                {
+                    if (active) selectedSet.Add(capturedCard);
+                    else selectedSet.Remove(capturedCard);
+                    ApplyPileCardBorder(style, active);
+                    _updatePileSelectionButtons.GetValueOrDefault(pileType)?.Invoke();
+                };
+                selectRow.AddChild(selectCb);
+                vbox.AddChild(selectRow);
+
+                Texture2D? tex = c.Portrait;
+                if (tex == null && !string.IsNullOrEmpty(c.PortraitPath))
+                {
+                    try { tex = GD.Load<Texture2D>(c.PortraitPath); } catch {}
+                }
+                if (tex == null)
+                {
+                    var texPath = GameHelper.GetCardPortraitPath(c.GetType().Name);
+                    if (!string.IsNullOrEmpty(texPath))
+                    {
+                        try { tex = GD.Load<Texture2D>(texPath); } catch {}
+                    }
+                }
+
+                vbox.AddChild(BuildCardMediaRow(c, tex));
+
+                bool isInHand = false;
+                if (inCombat && handCards != null)
+                {
+                    if (pileType == "hand" || c.Pile == player.PlayerCombatState?.Hand)
+                    {
+                        isInHand = true;
+                    }
+                    else if (isDeck)
+                    {
+                        isInHand = handCards.Any(h => h != null && (
+                            h == c ||
+                            h.DeckVersion == c ||
+                            h.CloneOf == c ||
+                            (h.GetType() == c.GetType() && h.CurrentUpgradeLevel == c.CurrentUpgradeLevel)
+                        ));
+                    }
+                }
+
+                string cardTitle = !string.IsNullOrWhiteSpace(c.Title) ? c.Title : c.GetType().Name;
+                if (c.IsUpgraded && !cardTitle.Contains('+'))
+                {
+                    cardTitle += " (+)";
+                }
+                if (isInHand)
+                {
+                    cardTitle += " (H)";
+                }
+
+                Color titleColor;
+                if (isInHand)
+                {
+                    titleColor = new Color(0.4f, 1f, 0.9f);
+                }
+                else if (c.IsUpgraded)
+                {
+                    titleColor = new Color(0.4f, 1f, 0.5f);
+                }
+                else
+                {
+                    titleColor = new Color(1f, 1f, 1f);
+                }
+
+                var lbl = new FormattedTooltipLabel
+                {
+                    Text = cardTitle,
+                    CustomMinimumSize = new Vector2(110, 24),
+                    ClipText = true,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Modulate = titleColor,
+                    TooltipText = fullTooltip
+                };
+                vbox.AddChild(lbl);
+
+                if (c.Enchantment != null)
+                {
+                    string enchName = !string.IsNullOrWhiteSpace(c.Enchantment.Title?.GetFormattedText())
+                        ? c.Enchantment.Title.GetFormattedText()
+                        : c.Enchantment.GetType().Name;
+                    string enchText = c.Enchantment.Amount > 1
+                        ? $"{enchName} (x{c.Enchantment.Amount})"
+                        : $"{enchName}";
+
+                    var enchBadge = new FormattedTooltipLabel
+                    {
+                        Text = enchText,
+                        CustomMinimumSize = new Vector2(110, 20),
+                        ClipText = true,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Modulate = new Color(0.9f, 0.65f, 1f),
+                        TooltipText = fullTooltip
+                    };
+                    vbox.AddChild(enchBadge);
+                }
+
+                var actionGrid = new GridContainer
+                {
+                    Columns = 2,
+                    SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter
+                };
+                actionGrid.AddThemeConstantOverride("h_separation", 6);
+                actionGrid.AddThemeConstantOverride("v_separation", 4);
+
+                var targetCard = c;
+
+                if (isDeck)
+                {
+                    if (inCombat)
+                    {
+                        var handBtn = new Button { Text = "+Hand", TooltipText = "Add copy to hand" };
+                        handBtn.Pressed += () => CardDirector.SpawnCardInHand(targetCard.GetType().Name);
+                        var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Exhaust card" };
+                        exhaustBtn.Pressed += () => CardDirector.ExhaustCard(targetCard);
+                        actionGrid.AddChild(handBtn);
+                        actionGrid.AddChild(exhaustBtn);
+                    }
+                }
+                else if (pileType == "hand")
+                {
+                    var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Exhaust card" };
+                    exhaustBtn.Pressed += () => CardDirector.ExhaustCard(targetCard);
+                    actionGrid.AddChild(exhaustBtn);
+                }
+                else if (pileType == "draw" || pileType == "discard")
+                {
+                    var handBtn = new Button { Text = "Draw", TooltipText = "Draw to hand" };
+                    handBtn.Pressed += () => CardDirector.DrawCardToHand(targetCard);
                     var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Exhaust card" };
                     exhaustBtn.Pressed += () => CardDirector.ExhaustCard(targetCard);
                     actionGrid.AddChild(handBtn);
                     actionGrid.AddChild(exhaustBtn);
                 }
-            }
-            else if (pileType == "hand")
-            {
-                var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Exhaust card" };
-                exhaustBtn.Pressed += () => CardDirector.ExhaustCard(targetCard);
-                actionGrid.AddChild(exhaustBtn);
-            }
-            else if (pileType == "draw" || pileType == "discard")
-            {
-                var handBtn = new Button { Text = "Draw", TooltipText = "Draw to hand" };
-                handBtn.Pressed += () => CardDirector.DrawCardToHand(targetCard);
-                var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Exhaust card" };
-                exhaustBtn.Pressed += () => CardDirector.ExhaustCard(targetCard);
-                actionGrid.AddChild(handBtn);
-                actionGrid.AddChild(exhaustBtn);
-            }
-            else if (pileType == "exhaust")
-            {
-                var handBtn = new Button { Text = "Draw to Hand", TooltipText = "Recover to hand" };
-                handBtn.Pressed += () => CardDirector.DrawCardToHand(targetCard);
-                actionGrid.AddChild(handBtn);
-            }
+                else if (pileType == "exhaust")
+                {
+                    var handBtn = new Button { Text = "Draw to Hand", TooltipText = "Recover to hand" };
+                    handBtn.Pressed += () => CardDirector.DrawCardToHand(targetCard);
+                    actionGrid.AddChild(handBtn);
+                }
 
-            var downBtn = new Button
-            {
-                Text = "Upg -",
-                Disabled = targetCard.CurrentUpgradeLevel <= 0,
-                TooltipText = $"Downgrade -1 level (currently +{targetCard.CurrentUpgradeLevel})"
-            };
-            downBtn.Pressed += () => CardDirector.DowngradeCard(targetCard, 1);
-            var upBtn = new Button
-            {
-                Text = "Upg +",
-                Disabled = targetCard.MaxUpgradeLevel <= 0,
-                TooltipText = targetCard.MaxUpgradeLevel <= 0
-                    ? "This card type cannot be upgraded"
-                    : $"Upgrade +1 level (currently +{targetCard.CurrentUpgradeLevel}, uncapped)"
-            };
-            upBtn.Pressed += () => CardDirector.UpgradeCard(targetCard, 1);
-            var rmBtn = new Button { Text = "Remove", TooltipText = "Remove card" };
-            rmBtn.Pressed += () => CardDirector.RemoveCard(targetCard);
-            var attrBtn = new Button { Text = "Attrs", TooltipText = "Edit keywords & energy cost" };
-            attrBtn.Pressed += () => ShowAttributePicker(targetCard);
-            var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
-            enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
-            actionGrid.AddChild(downBtn);
-            actionGrid.AddChild(upBtn);
-            actionGrid.AddChild(rmBtn);
-            actionGrid.AddChild(attrBtn);
-            actionGrid.AddChild(enchBtn);
+                var downBtn = new Button
+                {
+                    Text = "Upg -",
+                    Disabled = targetCard.CurrentUpgradeLevel <= 0,
+                    TooltipText = $"Downgrade -1 level (currently +{targetCard.CurrentUpgradeLevel})"
+                };
+                downBtn.Pressed += () => CardDirector.DowngradeCard(targetCard, 1);
+                var upBtn = new Button
+                {
+                    Text = "Upg +",
+                    Disabled = targetCard.MaxUpgradeLevel <= 0,
+                    TooltipText = targetCard.MaxUpgradeLevel <= 0
+                        ? "This card type cannot be upgraded"
+                        : $"Upgrade +1 level (currently +{targetCard.CurrentUpgradeLevel}, uncapped)"
+                };
+                upBtn.Pressed += () => CardDirector.UpgradeCard(targetCard, 1);
+                var rmBtn = new Button { Text = "Remove", TooltipText = "Remove card" };
+                rmBtn.Pressed += () => CardDirector.RemoveCard(targetCard);
+                var attrBtn = new Button { Text = "Attrs", TooltipText = "Edit keywords & energy cost" };
+                attrBtn.Pressed += () => ShowAttributePicker(targetCard);
+                var enchBtn = new Button { Text = "Enchant", TooltipText = "Enchant card" };
+                enchBtn.Pressed += () => ShowEnchantmentPicker(targetCard);
+                actionGrid.AddChild(downBtn);
+                actionGrid.AddChild(upBtn);
+                actionGrid.AddChild(rmBtn);
+                actionGrid.AddChild(attrBtn);
+                actionGrid.AddChild(enchBtn);
 
-            AddExtraCardRowActions(actionGrid, targetCard, duplicateToHand: pileType is "hand" or "exhaust");
+                AddExtraCardRowActions(actionGrid, targetCard, duplicateToHand: pileType is "hand" or "exhaust");
 
-            if (targetCard.Enchantment != null)
-            {
-                var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment" };
-                disBtn.Pressed += () => CardDirector.ClearEnchantment(targetCard);
-                actionGrid.AddChild(disBtn);
+                if (targetCard.Enchantment != null)
+                {
+                    var disBtn = new Button { Text = "Disenchant", TooltipText = "Remove enchantment" };
+                    disBtn.Pressed += () => CardDirector.ClearEnchantment(targetCard);
+                    actionGrid.AddChild(disBtn);
+                }
+
+                vbox.AddChild(actionGrid);
+                tileWidgets[c] = (selectCb, style);
+                grid.AddChild(panel);
             }
-
-            vbox.AddChild(actionGrid);
-            grid.AddChild(panel);
+            catch (Exception ex)
+            {
+                if (panel != null && !panel.IsInsideTree()) panel.QueueFree();
+                ModLogger.Warn($"RefreshGrid ({pileType}): skipped card '{c.GetType().Name}': {ex.Message}");
+            }
         }
 
         _updatePileSelectionButtons.GetValueOrDefault(pileType)?.Invoke();
@@ -1668,16 +1677,22 @@ public partial class ModSettingsDialog : CanvasLayer
 
     private static Texture2D? GetStarIcon()
     {
-        if (!_starIconLoaded)
+        if (_cachedStarIcon != null && GodotObject.IsInstanceValid(_cachedStarIcon))
         {
-            _starIconLoaded = true;
-            try
-            {
-                _cachedStarIcon = GD.Load<Texture2D>("res://images/packed/sprite_fonts/star_icon.png");
-            }
-            catch { }
-            _cachedStarIcon ??= ModIcons.Get("upgrade", new Color(0.98f, 0.82f, 0.28f));
+            return _cachedStarIcon;
         }
+
+        _cachedStarIcon = null;
+        try
+        {
+            var loaded = GD.Load<Texture2D>("res://images/packed/sprite_fonts/star_icon.png");
+            if (loaded != null && GodotObject.IsInstanceValid(loaded))
+            {
+                _cachedStarIcon = loaded;
+            }
+        }
+        catch { }
+        _cachedStarIcon ??= ModIcons.Get("upgrade", new Color(0.98f, 0.82f, 0.28f));
         return _cachedStarIcon;
     }
 
@@ -1693,7 +1708,7 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         mediaRow.AddThemeConstantOverride("separation", 8);
 
-        if (portraitTex != null)
+        if (portraitTex != null && GodotObject.IsInstanceValid(portraitTex))
         {
             mediaRow.AddChild(new TextureRect
             {
@@ -1833,7 +1848,7 @@ public partial class ModSettingsDialog : CanvasLayer
 
         var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         row.AddThemeConstantOverride("separation", 4);
-        if (icon != null)
+        if (icon != null && GodotObject.IsInstanceValid(icon))
         {
             row.AddChild(new TextureRect
             {

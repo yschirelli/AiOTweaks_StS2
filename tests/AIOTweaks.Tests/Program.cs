@@ -722,5 +722,14 @@ Run("ModMath: ComputeEffectiveMaxUpgradeLevel respects un-upgradable cards, bypa
     AssertEqual(3, ModMath.ComputeEffectiveMaxUpgradeLevel(1, 3, bypassActive: false, unlimitedTweak: false));
 });
 
+Run("ModMath: ComputeCountdownRawValue inverts remaining uses against base total", () =>
+{
+    AssertEqual(0, ModMath.ComputeCountdownRawValue(3, 3));
+    AssertEqual(3, ModMath.ComputeCountdownRawValue(3, 0));
+    AssertEqual(-2, ModMath.ComputeCountdownRawValue(3, 5));
+    AssertEqual(3, ModMath.ComputeCountdownRawValue(5, 2));
+    AssertEqual(3, ModMath.ComputeCountdownRawValue(3, -4));
+});
+
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

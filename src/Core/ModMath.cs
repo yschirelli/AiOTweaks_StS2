@@ -122,4 +122,9 @@ public static class ModMath
         if (bypassActive || unlimitedTweak) return UnlimitedMaxUpgradeLevel;
         return currentLevel > vanillaMax ? currentLevel : vanillaMax;
     }
+
+    public static int ComputeCountdownRawValue(int baseTotal, int desiredRemaining)
+    {
+        return baseTotal - Math.Max(0, desiredRemaining);
+    }
 }

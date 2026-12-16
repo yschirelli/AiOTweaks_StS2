@@ -269,21 +269,65 @@ public static class RelicDirector
         int safeValue = Math.Max(0, value);
         try
         {
+            if (relic is MegaCrit.Sts2.Core.Models.Relics.Wuppy wuppy)
+            {
+                int hp = Math.Max(1, safeValue);
+                wuppy.MaxHp = hp;
+                wuppy.CurrentHp = hp;
+                if (wuppy.CombatWuppy != null && !wuppy.CombatWuppy.IsDead)
+                {
+                    wuppy.CombatWuppy.SetMaxHpInternal(hp);
+                    wuppy.CombatWuppy.SetCurrentHpInternal(hp);
+                }
+                InvokeDisplayAmountChangedMethod?.Invoke(relic, null);
+                ModLogger.Info($"Set Wuppy HP/counter to {hp}.");
+                return true;
+            }
+
+            const BindingFlags invokeFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            Type relicType = relic.GetType();
+            int valueToWrite = safeValue;
+            if (GetCountdownRelicSpec(relic) is { } countdownSpec)
+            {
+                member = relicType.GetProperty(countdownSpec.PropertyName, invokeFlags) ?? member;
+                valueToWrite = ModMath.ComputeCountdownRawValue(countdownSpec.BaseTotal, safeValue);
+
+                if (relic is MegaCrit.Sts2.Core.Models.Relics.WongosMysteryTicket && safeValue > 0)
+                {
+                    relicType
+                        .GetProperty("GaveRelic", invokeFlags)
+                        ?.SetValue(relic, false);
+                }
+            }
+
             if (member is PropertyInfo prop)
             {
-                prop.SetValue(relic, safeValue);
+                prop.SetValue(relic, valueToWrite);
             }
             else if (member is FieldInfo field)
             {
-                field.SetValue(relic, safeValue);
+                field.SetValue(relic, valueToWrite);
             }
             else
             {
                 return false;
             }
 
+            try
+            {
+                var updateDisplay = relicType.GetMethod("UpdateDisplay", invokeFlags, null, Type.EmptyTypes, null);
+                updateDisplay?.Invoke(relic, null);
+            }
+            catch { }
+            try
+            {
+                var checkUsedUp = relicType.GetMethod("CheckIfUsedUp", invokeFlags, null, Type.EmptyTypes, null);
+                checkUsedUp?.Invoke(relic, null);
+            }
+            catch { }
+
             InvokeDisplayAmountChangedMethod?.Invoke(relic, null);
-            ModLogger.Info($"Set counter of relic '{relic.GetType().Name}' to {safeValue}.");
+            ModLogger.Info($"Set counter of relic '{relicType.Name}' to {safeValue}.");
             return true;
         }
         catch (Exception ex)
@@ -293,12 +337,26 @@ public static class RelicDirector
         }
     }
 
+    private static (string PropertyName, int BaseTotal)? GetCountdownRelicSpec(RelicModel relic) => relic switch
+    {
+        MegaCrit.Sts2.Core.Models.Relics.WingedBoots => ("TimesUsed", 3),
+        MegaCrit.Sts2.Core.Models.Relics.SilverCrucible => ("TimesUsed", 3),
+        MegaCrit.Sts2.Core.Models.Relics.WongosMysteryTicket => ("CombatsFinished", 5),
+        _ => null
+    };
+
     private static MemberInfo? FindCounterMember(RelicModel relic)
     {
         try
         {
             const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
             Type type = relic.GetType();
+            if (GetCountdownRelicSpec(relic) is { } countdownSpec)
+            {
+                var explicitProp = type.GetProperty(countdownSpec.PropertyName, flags);
+                if (explicitProp != null) return explicitProp;
+            }
+
             int display = relic.DisplayAmount;
 
             static object? SafeGetValue(Func<object?> getter)
