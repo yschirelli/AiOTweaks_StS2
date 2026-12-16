@@ -476,7 +476,7 @@ public partial class ModSettingsDialog : CanvasLayer
                     rmBtn.Pressed += () => 
                     {
                         ModLogger.Verbose("ModSettingsDialog", $"Remove relic clicked for '{relTypeName}'");
-                        RelicDirector.RemoveRelic(relTypeName);
+                        RelicDirector.RemoveRelics(new[] { capturedRelic });
                     };
                     row.AddChild(rmBtn);
 

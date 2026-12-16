@@ -64,16 +64,7 @@ public static class RelicDirector
                 {
                     if (counter > 0)
                     {
-                        try
-                        {
-                            var counterProp = relicInstance.GetType().GetProperty("Counter") ?? relicInstance.GetType().GetProperty("Count");
-                            if (counterProp != null && counterProp.CanWrite)
-                            {
-                                counterProp.SetValue(relicInstance, counter);
-                                ModLogger.Verbose("RelicDirector", $"Set relic counter property to {counter}.");
-                            }
-                        }
-                        catch { }
+                        SetRelicCounter(relicInstance, counter);
                     }
 
                     // RelicCmd.Obtain correctly attaches to player, sets up hooks, and fires RelicObtained for NRelicInventory
@@ -232,15 +223,7 @@ public static class RelicDirector
 
                 if (counter > 0)
                 {
-                    try
-                    {
-                        var counterProp = relicInstance.GetType().GetProperty("Counter") ?? relicInstance.GetType().GetProperty("Count");
-                        if (counterProp != null && counterProp.CanWrite)
-                        {
-                            counterProp.SetValue(relicInstance, counter);
-                        }
-                    }
-                    catch { }
+                    SetRelicCounter(relicInstance, counter);
                 }
 
                 await RelicCmd.Obtain(relicInstance, player, -1);

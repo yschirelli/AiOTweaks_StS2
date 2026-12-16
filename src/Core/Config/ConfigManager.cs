@@ -18,6 +18,7 @@ public static class ConfigManager
     public const string ConfigFileName = "config.json";
     public const string PresetsFileName = "presets.json";
 
+    private static readonly object ConfigLock = new();
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -74,99 +75,105 @@ public static class ConfigManager
 
     public static void LoadConfig()
     {
-        string primaryPath = GetConfigFilePath();
-        string rootDir = ModLogger.GetModRootDirectory();
-        ModLogger.Verbose("ConfigManager", $"Attempting to load configuration from primary path: '{primaryPath}'");
-        try
+        lock (ConfigLock)
         {
-            if (File.Exists(primaryPath))
+            string primaryPath = GetConfigFilePath();
+            string rootDir = ModLogger.GetModRootDirectory();
+            ModLogger.Verbose("ConfigManager", $"Attempting to load configuration from primary path: '{primaryPath}'");
+            try
             {
-                string json = File.ReadAllText(primaryPath);
-                ModLogger.Verbose("ConfigManager", $"Read {json.Length} bytes of JSON configuration from primary path.");
-                ModConfig? loaded = JsonSerializer.Deserialize<ModConfig>(json, JsonOptions);
-                if (loaded != null)
+                if (File.Exists(primaryPath))
                 {
-                    Current = loaded;
-                    EnsureHotkeyFailsafes();
-                    ApplyDefaultLogSettings();
-                    ModLogger.Debug($"Loaded configuration successfully from root directory: {primaryPath} (MinimumLevel={ModLogger.MinimumLevel})");
-                    return;
-                }
-            }
-
-            // Fallback checks if primary config.json in root does not exist yet:
-            // Check config/config.json or config/default_config.json in mod root, or legacy user data dir
-            string[] fallbackCandidates = new[]
-            {
-                Path.Combine(rootDir, "config", "config.json"),
-                Path.Combine(rootDir, "config", "default_config.json"),
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config", "default_config.json"),
-                Path.Combine(OS.GetUserDataDir(), "AIOTweaks", "config.json")
-            };
-
-            foreach (string fallbackPath in fallbackCandidates)
-            {
-                try
-                {
-                    if (!string.IsNullOrEmpty(fallbackPath) && File.Exists(fallbackPath))
+                    string json = File.ReadAllText(primaryPath);
+                    ModLogger.Verbose("ConfigManager", $"Read {json.Length} bytes of JSON configuration from primary path.");
+                    ModConfig? loaded = JsonSerializer.Deserialize<ModConfig>(json, JsonOptions);
+                    if (loaded != null)
                     {
-                        ModLogger.Verbose("ConfigManager", $"Checking fallback configuration at: '{fallbackPath}'");
-                        string json = File.ReadAllText(fallbackPath);
-                        ModConfig? loaded = JsonSerializer.Deserialize<ModConfig>(json, JsonOptions);
-                        if (loaded != null)
-                        {
-                            Current = loaded;
-                            EnsureHotkeyFailsafes();
-                            ApplyDefaultLogSettings();
-                            ModLogger.Debug($"Loaded configuration from fallback source: {fallbackPath}. Migrating/saving to root directory: {primaryPath}");
-                            SaveConfig();
-                            return;
-                        }
+                        Current = loaded;
+                        EnsureHotkeyFailsafes();
+                        ApplyDefaultLogSettings();
+                        ModLogger.Debug($"Loaded configuration successfully from root directory: {primaryPath} (MinimumLevel={ModLogger.MinimumLevel})");
+                        return;
                     }
                 }
-                catch (Exception ex)
-                {
-                    ModLogger.Debug($"ConfigManager fallback check note for '{fallbackPath}': {ex.Message}");
-                }
-            }
 
-            ModLogger.Warn($"Configuration file not found. Generating default configuration at root directory: {primaryPath}");
-            Current = new ModConfig();
-            EnsureHotkeyFailsafes();
-            ApplyDefaultLogSettings();
-            SaveConfig();
-        }
-        catch (Exception ex)
-        {
-            ModLogger.Error($"Failed to parse configuration file at {primaryPath}. Reverting to safe defaults.", ex);
-            Current = new ModConfig();
-            EnsureHotkeyFailsafes();
-            ApplyDefaultLogSettings();
+                // Fallback checks if primary config.json in root does not exist yet:
+                // Check config/config.json or config/default_config.json in mod root, or legacy user data dir
+                string[] fallbackCandidates = new[]
+                {
+                    Path.Combine(rootDir, "config", "config.json"),
+                    Path.Combine(rootDir, "config", "default_config.json"),
+                    Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config", "default_config.json"),
+                    Path.Combine(OS.GetUserDataDir(), "AIOTweaks", "config.json")
+                };
+
+                foreach (string fallbackPath in fallbackCandidates)
+                {
+                    try
+                    {
+                        if (!string.IsNullOrEmpty(fallbackPath) && File.Exists(fallbackPath))
+                        {
+                            ModLogger.Verbose("ConfigManager", $"Checking fallback configuration at: '{fallbackPath}'");
+                            string json = File.ReadAllText(fallbackPath);
+                            ModConfig? loaded = JsonSerializer.Deserialize<ModConfig>(json, JsonOptions);
+                            if (loaded != null)
+                            {
+                                Current = loaded;
+                                EnsureHotkeyFailsafes();
+                                ApplyDefaultLogSettings();
+                                ModLogger.Debug($"Loaded configuration from fallback source: {fallbackPath}. Migrating/saving to root directory: {primaryPath}");
+                                SaveConfig();
+                                return;
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        ModLogger.Debug($"ConfigManager fallback check note for '{fallbackPath}': {ex.Message}");
+                    }
+                }
+
+                ModLogger.Warn($"Configuration file not found. Generating default configuration at root directory: {primaryPath}");
+                Current = new ModConfig();
+                EnsureHotkeyFailsafes();
+                ApplyDefaultLogSettings();
+                SaveConfig();
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Error($"Failed to parse configuration file at {primaryPath}. Reverting to safe defaults.", ex);
+                Current = new ModConfig();
+                EnsureHotkeyFailsafes();
+                ApplyDefaultLogSettings();
+            }
         }
     }
 
     public static void SaveConfig()
     {
-        EnsureHotkeyFailsafes();
-        string path = GetConfigFilePath();
-        ModLogger.Verbose("ConfigManager", $"Saving configuration to root directory: '{path}'");
-        try
+        lock (ConfigLock)
         {
-            string? dir = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            EnsureHotkeyFailsafes();
+            string path = GetConfigFilePath();
+            ModLogger.Verbose("ConfigManager", $"Saving configuration to root directory: '{path}'");
+            try
             {
-                Directory.CreateDirectory(dir);
-            }
+                string? dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
 
-            string json = JsonSerializer.Serialize(Current, JsonOptions);
-            string tmpPath = path + ".tmp";
-            File.WriteAllText(tmpPath, json);
-            File.Move(tmpPath, path, overwrite: true);
-            ModLogger.Debug($"Saved configuration ({json.Length} bytes) to root directory: {path}");
-        }
-        catch (Exception ex)
-        {
-            ModLogger.Error($"Failed to save configuration to root directory: {path}", ex);
+                string json = JsonSerializer.Serialize(Current, JsonOptions);
+                string tmpPath = path + ".tmp";
+                File.WriteAllText(tmpPath, json);
+                File.Move(tmpPath, path, overwrite: true);
+                ModLogger.Debug($"Saved configuration ({json.Length} bytes) to root directory: {path}");
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Error($"Failed to save configuration to root directory: {path}", ex);
+            }
         }
     }
 
