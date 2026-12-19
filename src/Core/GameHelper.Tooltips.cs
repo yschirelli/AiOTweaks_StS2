@@ -130,17 +130,22 @@ public static partial class GameHelper
         }
     }
 
+    public static bool IsValidTexture([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Texture2D? tex)
+    {
+        return tex != null && GodotObject.IsInstanceValid(tex);
+    }
+
     public static Texture2D? GetPotionIcon(PotionModel? potion)
     {
         if (potion == null) return null;
         try
         {
-            if (potion.Image != null) return potion.Image;
-            if (potion.Outline != null) return potion.Outline;
+            if (IsValidTexture(potion.Image)) return potion.Image;
+            if (IsValidTexture(potion.Outline)) return potion.Outline;
 
             if (!string.IsNullOrEmpty(potion.ImagePath))
             {
-                try { var t = GD.Load<Texture2D>(potion.ImagePath); if (t != null) return t; } catch { }
+                try { var t = GD.Load<Texture2D>(potion.ImagePath); if (IsValidTexture(t)) return t; } catch { }
             }
         }
         catch { }
@@ -236,20 +241,20 @@ public static partial class GameHelper
         if (power == null) return null;
         try
         {
-            if (power.Icon != null) return power.Icon;
-            if (power.BigIcon != null) return power.BigIcon;
+            if (IsValidTexture(power.Icon)) return power.Icon;
+            if (IsValidTexture(power.BigIcon)) return power.BigIcon;
 
             if (!string.IsNullOrEmpty(power.IconPath))
             {
-                try { var t = GD.Load<Texture2D>(power.IconPath); if (t != null) return t; } catch { }
+                try { var t = GD.Load<Texture2D>(power.IconPath); if (IsValidTexture(t)) return t; } catch { }
             }
             if (!string.IsNullOrEmpty(power.PackedIconPath))
             {
-                try { var t = GD.Load<Texture2D>(power.PackedIconPath); if (t != null) return t; } catch { }
+                try { var t = GD.Load<Texture2D>(power.PackedIconPath); if (IsValidTexture(t)) return t; } catch { }
             }
             if (!string.IsNullOrEmpty(power.ResolvedBigIconPath))
             {
-                try { var t = GD.Load<Texture2D>(power.ResolvedBigIconPath); if (t != null) return t; } catch { }
+                try { var t = GD.Load<Texture2D>(power.ResolvedBigIconPath); if (IsValidTexture(t)) return t; } catch { }
             }
         }
         catch { }
@@ -834,15 +839,15 @@ public static partial class GameHelper
         if (relic == null) return null;
         try
         {
-            if (relic.Icon != null) return relic.Icon;
-            if (relic.BigIcon != null) return relic.BigIcon;
+            if (IsValidTexture(relic.Icon)) return relic.Icon;
+            if (IsValidTexture(relic.BigIcon)) return relic.BigIcon;
             if (!string.IsNullOrEmpty(relic.IconPath))
             {
-                try { var t = GD.Load<Texture2D>(relic.IconPath); if (t != null) return t; } catch {}
+                try { var t = GD.Load<Texture2D>(relic.IconPath); if (IsValidTexture(t)) return t; } catch {}
             }
             if (!string.IsNullOrEmpty(relic.PackedIconPath))
             {
-                try { var t = GD.Load<Texture2D>(relic.PackedIconPath); if (t != null) return t; } catch {}
+                try { var t = GD.Load<Texture2D>(relic.PackedIconPath); if (IsValidTexture(t)) return t; } catch {}
             }
         }
         catch { }
@@ -870,7 +875,7 @@ public static partial class GameHelper
         if (enchantment == null) return null;
         try
         {
-            if (enchantment.Icon != null) return enchantment.Icon;
+            if (IsValidTexture(enchantment.Icon)) return enchantment.Icon;
 
             foreach (string? path in new[] { enchantment.IconPath, enchantment.IntendedIconPath })
             {
@@ -879,7 +884,7 @@ public static partial class GameHelper
                     try
                     {
                         var tex = GD.Load<Texture2D>(path);
-                        if (tex != null) return tex;
+                        if (IsValidTexture(tex)) return tex;
                     }
                     catch { }
                 }
@@ -1091,7 +1096,7 @@ public static partial class GameHelper
 
         try
         {
-            if (HoverTipFactory.FromKeyword(keyword) is HoverTip ht && ht.Icon != null)
+            if (HoverTipFactory.FromKeyword(keyword) is HoverTip ht && IsValidTexture(ht.Icon))
             {
                 _keywordIconCache[keyword] = ht.Icon;
                 return ht.Icon;

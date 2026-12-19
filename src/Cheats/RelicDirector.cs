@@ -8,6 +8,7 @@ using AIOTweaks.Core.Logging;
 using AIOTweaks.Core.State;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Saves.Runs;
@@ -257,7 +258,33 @@ public static class RelicDirector
 
     public static bool CanEditRelicCounter(RelicModel? relic)
     {
-        return relic != null && relic.ShowCounter && FindCounterMember(relic) != null;
+        if (relic == null || !OverridesDisplayAmount(relic) || FindCounterMember(relic) == null)
+        {
+            return false;
+        }
+
+        return relic.ShowCounter ||
+               relic.IsUsedUp ||
+               relic.Status == RelicStatus.Disabled ||
+               GetCountdownRelicSpec(relic) != null ||
+               HasSavedIntProperty(relic);
+    }
+
+    private static bool OverridesDisplayAmount(RelicModel relic)
+    {
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        return relic.GetType().GetProperty(nameof(RelicModel.DisplayAmount), flags) != null;
+    }
+
+    private static bool HasSavedIntProperty(RelicModel relic)
+    {
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        return relic.GetType().GetProperties(flags).Any(p =>
+            p.PropertyType == typeof(int) &&
+            p.CanRead &&
+            p.CanWrite &&
+            p.GetIndexParameters().Length == 0 &&
+            p.IsDefined(typeof(SavedPropertyAttribute), inherit: true));
     }
 
     public static bool SetRelicCounter(RelicModel? relic, int value)
@@ -311,6 +338,11 @@ public static class RelicDirector
             else
             {
                 return false;
+            }
+
+            if (safeValue > 0 && relic.Status == RelicStatus.Disabled)
+            {
+                relic.Status = RelicStatus.Normal;
             }
 
             try

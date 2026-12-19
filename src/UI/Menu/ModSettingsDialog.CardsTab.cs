@@ -251,19 +251,7 @@ public partial class ModSettingsDialog : CanvasLayer
             selectRow.AddChild(selectCb);
             cardVbox.AddChild(selectRow);
 
-            Texture2D? tex = canonical?.Portrait;
-            if (tex == null && !string.IsNullOrEmpty(canonical?.PortraitPath))
-            {
-                try { tex = GD.Load<Texture2D>(canonical.PortraitPath); } catch {}
-            }
-            if (tex == null)
-            {
-                var texPath = GameHelper.GetCardPortraitPath(c);
-                if (!string.IsNullOrEmpty(texPath))
-                {
-                    try { tex = GD.Load<Texture2D>(texPath); } catch {}
-                }
-            }
+            Texture2D? tex = ResolveCardPortrait(canonical, c);
 
             cardVbox.AddChild(BuildCardMediaRow(canonical, tex));
 
@@ -928,19 +916,7 @@ public partial class ModSettingsDialog : CanvasLayer
                 selectRow.AddChild(selectCb);
                 vbox.AddChild(selectRow);
 
-                Texture2D? tex = c.Portrait;
-                if (tex == null && !string.IsNullOrEmpty(c.PortraitPath))
-                {
-                    try { tex = GD.Load<Texture2D>(c.PortraitPath); } catch {}
-                }
-                if (tex == null)
-                {
-                    var texPath = GameHelper.GetCardPortraitPath(c.GetType().Name);
-                    if (!string.IsNullOrEmpty(texPath))
-                    {
-                        try { tex = GD.Load<Texture2D>(texPath); } catch {}
-                    }
-                }
+                Texture2D? tex = ResolveCardPortrait(c, c.GetType().Name);
 
                 vbox.AddChild(BuildCardMediaRow(c, tex));
 
@@ -1675,6 +1651,25 @@ public partial class ModSettingsDialog : CanvasLayer
         actionGrid.AddChild(transformBtn);
     }
 
+    private static Texture2D? ResolveCardPortrait(MegaCrit.Sts2.Core.Models.CardModel? card, string fallbackCardId)
+    {
+        Texture2D? tex = null;
+        try { tex = card?.Portrait; } catch { }
+        if (!GameHelper.IsValidTexture(tex) && !string.IsNullOrEmpty(card?.PortraitPath))
+        {
+            try { tex = GD.Load<Texture2D>(card.PortraitPath); } catch { }
+        }
+        if (!GameHelper.IsValidTexture(tex))
+        {
+            var texPath = GameHelper.GetCardPortraitPath(fallbackCardId);
+            if (!string.IsNullOrEmpty(texPath))
+            {
+                try { tex = GD.Load<Texture2D>(texPath); } catch { }
+            }
+        }
+        return GameHelper.IsValidTexture(tex) ? tex : null;
+    }
+
     private static Texture2D? GetStarIcon()
     {
         if (_cachedStarIcon != null && GodotObject.IsInstanceValid(_cachedStarIcon))
@@ -1772,7 +1767,10 @@ public partial class ModSettingsDialog : CanvasLayer
 
             Texture2D? energyIcon = null;
             try { energyIcon = card.EnergyIcon; } catch { }
-            energyIcon ??= ModIcons.Get("bolt", energyColor);
+            if (!GameHelper.IsValidTexture(energyIcon))
+            {
+                energyIcon = ModIcons.Get("bolt", energyColor);
+            }
 
             string costTip = $"Energy Cost: {(energyText == "-" ? "Unplayable" : energyText)}";
             if (numericCost.HasValue && canon >= 0 && numericCost.Value != canon)

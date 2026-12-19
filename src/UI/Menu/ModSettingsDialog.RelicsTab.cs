@@ -157,7 +157,7 @@ public partial class ModSettingsDialog : CanvasLayer
             row.AddChild(selectCb);
 
             var tex = GameHelper.GetRelicIcon(canonical);
-            if (tex != null)
+            if (GameHelper.IsValidTexture(tex))
             {
                 var iconRect = new TextureRect
                 {
@@ -353,134 +353,143 @@ public partial class ModSettingsDialog : CanvasLayer
                 {
                     if (relic == null) continue;
 
-                    string relicName = !string.IsNullOrWhiteSpace(relic.Title.GetFormattedText()) ? relic.Title.GetFormattedText() : relic.GetType().Name;
-                    string fullTooltip = GameHelper.GetRelicFullTooltip(relic);
-                    Color rarityColor = GameHelper.GetRelicRarityColor(relic);
-                    Color defaultBorder = rarityColor * 0.7f;
-                    bool isChecked = _selectedEquippedRelics.Contains(relic);
-
-                    var panel = new FormattedTooltipPanel 
-                    { 
-                        SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-                        TooltipText = fullTooltip
-                    };
-                    var style = new StyleBoxFlat
+                    FormattedTooltipPanel? panel = null;
+                    try
                     {
-                        BgColor = isChecked ? new Color(0.18f, 0.14f, 0.28f, 0.98f) : new Color(0.14f, 0.13f, 0.22f, 0.95f),
-                        BorderWidthBottom = 1,
-                        BorderWidthLeft = 1,
-                        BorderWidthRight = 1,
-                        BorderWidthTop = 1,
-                        BorderColor = isChecked ? new Color(0.85f, 0.55f, 1f, 1f) : defaultBorder,
-                        CornerRadiusTopLeft = 6,
-                        CornerRadiusTopRight = 6,
-                        CornerRadiusBottomLeft = 6,
-                        CornerRadiusBottomRight = 6
-                    };
-                    panel.AddThemeStyleboxOverride("panel", style);
+                        string relicName = !string.IsNullOrWhiteSpace(relic.Title.GetFormattedText()) ? relic.Title.GetFormattedText() : relic.GetType().Name;
+                        string fullTooltip = GameHelper.GetRelicFullTooltip(relic);
+                        Color rarityColor = GameHelper.GetRelicRarityColor(relic);
+                        Color defaultBorder = rarityColor * 0.7f;
+                        bool isChecked = _selectedEquippedRelics.Contains(relic);
 
-                    var margin = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Pass };
-                    margin.AddThemeConstantOverride("margin_top", 6);
-                    margin.AddThemeConstantOverride("margin_bottom", 6);
-                    margin.AddThemeConstantOverride("margin_left", 8);
-                    margin.AddThemeConstantOverride("margin_right", 8);
-                    panel.AddChild(margin);
-
-                    var row = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Pass };
-                    row.AddThemeConstantOverride("separation", 6);
-                    margin.AddChild(row);
-
-                    var selectCb = new CheckBox
-                    {
-                        Text = "",
-                        ButtonPressed = isChecked,
-                        TooltipText = "Select relic for batch remove"
-                    };
-                    var capturedRelic = relic;
-                    selectCb.Toggled += active =>
-                    {
-                        if (active) _selectedEquippedRelics.Add(capturedRelic);
-                        else _selectedEquippedRelics.Remove(capturedRelic);
-                        style.BorderColor = active ? new Color(0.85f, 0.55f, 1f, 1f) : defaultBorder;
-                        style.BgColor = active ? new Color(0.18f, 0.14f, 0.28f, 0.98f) : new Color(0.14f, 0.13f, 0.22f, 0.95f);
-                        UpdateEquippedRelicsButton();
-                    };
-                    row.AddChild(selectCb);
-                    _equippedRelicWidgets[relic] = (selectCb, style, defaultBorder);
-
-                    var tex = GameHelper.GetRelicIcon(relic);
-                    if (tex != null)
-                    {
-                        var iconRect = new TextureRect
+                        panel = new FormattedTooltipPanel
                         {
-                            Texture = tex,
-                            CustomMinimumSize = new Vector2(46, 46),
-                            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                            TextureFilter = CanvasItem.TextureFilterEnum.Linear,
-                            MouseFilter = Control.MouseFilterEnum.Pass
+                            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                            TooltipText = fullTooltip
                         };
-                        row.AddChild(iconRect);
-                    }
-
-                    var textVBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Pass };
-                    var nameLabel = new FormattedTooltipLabel
-                    {
-                        Text = relicName,
-                        CustomMinimumSize = new Vector2(110, 0),
-                        ClipText = true,
-                        SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-                        Modulate = rarityColor,
-                        TooltipText = fullTooltip
-                    };
-                    textVBox.AddChild(nameLabel);
-
-                    if (RelicDirector.CanEditRelicCounter(relic))
-                    {
-                        var counterRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Pass };
-                        counterRow.AddThemeConstantOverride("separation", 4);
-                        counterRow.AddChild(new Label
+                        var style = new StyleBoxFlat
                         {
-                            Text = "Counter:",
-                            Modulate = new Color(0.7f, 0.75f, 0.85f, 0.85f),
-                            MouseFilter = Control.MouseFilterEnum.Pass
-                        });
-                        var counterSpin = new SpinBox
-                        {
-                            MinValue = 0,
-                            MaxValue = 9999,
-                            Step = 1,
-                            Value = Math.Max(0, relic.DisplayAmount),
-                            CustomMinimumSize = new Vector2(76, 0),
-                            TooltipText = $"Edit {relicName} counter"
-                        }.MakeNumericOnly();
-                        counterSpin.ValueChanged += val => RelicDirector.SetRelicCounter(capturedRelic, (int)val);
-                        counterRow.AddChild(counterSpin);
-                        textVBox.AddChild(counterRow);
-                    }
-                    else
-                    {
-                        string statusText = relic.ShowCounter ? $"Counter: {relic.DisplayAmount}" : (relic.StackCount > 1 ? $"x{relic.StackCount}" : relic.Rarity.ToString());
-                        var subLabel = new Label
-                        {
-                            Text = statusText,
-                            Modulate = new Color(0.7f, 0.75f, 0.85f, 0.85f),
-                            MouseFilter = Control.MouseFilterEnum.Pass
+                            BgColor = isChecked ? new Color(0.18f, 0.14f, 0.28f, 0.98f) : new Color(0.14f, 0.13f, 0.22f, 0.95f),
+                            BorderWidthBottom = 1,
+                            BorderWidthLeft = 1,
+                            BorderWidthRight = 1,
+                            BorderWidthTop = 1,
+                            BorderColor = isChecked ? new Color(0.85f, 0.55f, 1f, 1f) : defaultBorder,
+                            CornerRadiusTopLeft = 6,
+                            CornerRadiusTopRight = 6,
+                            CornerRadiusBottomLeft = 6,
+                            CornerRadiusBottomRight = 6
                         };
-                        textVBox.AddChild(subLabel);
+                        panel.AddThemeStyleboxOverride("panel", style);
+
+                        var margin = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Pass };
+                        margin.AddThemeConstantOverride("margin_top", 6);
+                        margin.AddThemeConstantOverride("margin_bottom", 6);
+                        margin.AddThemeConstantOverride("margin_left", 8);
+                        margin.AddThemeConstantOverride("margin_right", 8);
+                        panel.AddChild(margin);
+
+                        var row = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Pass };
+                        row.AddThemeConstantOverride("separation", 6);
+                        margin.AddChild(row);
+
+                        var selectCb = new CheckBox
+                        {
+                            Text = "",
+                            ButtonPressed = isChecked,
+                            TooltipText = "Select relic for batch remove"
+                        };
+                        var capturedRelic = relic;
+                        selectCb.Toggled += active =>
+                        {
+                            if (active) _selectedEquippedRelics.Add(capturedRelic);
+                            else _selectedEquippedRelics.Remove(capturedRelic);
+                            style.BorderColor = active ? new Color(0.85f, 0.55f, 1f, 1f) : defaultBorder;
+                            style.BgColor = active ? new Color(0.18f, 0.14f, 0.28f, 0.98f) : new Color(0.14f, 0.13f, 0.22f, 0.95f);
+                            UpdateEquippedRelicsButton();
+                        };
+                        row.AddChild(selectCb);
+
+                        var tex = GameHelper.GetRelicIcon(relic);
+                        if (GameHelper.IsValidTexture(tex))
+                        {
+                            var iconRect = new TextureRect
+                            {
+                                Texture = tex,
+                                CustomMinimumSize = new Vector2(46, 46),
+                                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                                TextureFilter = CanvasItem.TextureFilterEnum.Linear,
+                                MouseFilter = Control.MouseFilterEnum.Pass
+                            };
+                            row.AddChild(iconRect);
+                        }
+
+                        var textVBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Pass };
+                        var nameLabel = new FormattedTooltipLabel
+                        {
+                            Text = relicName,
+                            CustomMinimumSize = new Vector2(110, 0),
+                            ClipText = true,
+                            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                            Modulate = rarityColor,
+                            TooltipText = fullTooltip
+                        };
+                        textVBox.AddChild(nameLabel);
+
+                        if (RelicDirector.CanEditRelicCounter(relic))
+                        {
+                            var counterRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Pass };
+                            counterRow.AddThemeConstantOverride("separation", 4);
+                            counterRow.AddChild(new Label
+                            {
+                                Text = "Counter:",
+                                Modulate = new Color(0.7f, 0.75f, 0.85f, 0.85f),
+                                MouseFilter = Control.MouseFilterEnum.Pass
+                            });
+                            var counterSpin = new SpinBox
+                            {
+                                MinValue = 0,
+                                MaxValue = 9999,
+                                Step = 1,
+                                Value = Math.Max(0, relic.DisplayAmount),
+                                CustomMinimumSize = new Vector2(76, 0),
+                                TooltipText = $"Edit {relicName} counter"
+                            }.MakeNumericOnly();
+                            counterSpin.ValueChanged += val => RelicDirector.SetRelicCounter(capturedRelic, (int)val);
+                            counterRow.AddChild(counterSpin);
+                            textVBox.AddChild(counterRow);
+                        }
+                        else
+                        {
+                            string statusText = relic.ShowCounter ? $"Counter: {relic.DisplayAmount}" : (relic.StackCount > 1 ? $"x{relic.StackCount}" : relic.Rarity.ToString());
+                            var subLabel = new Label
+                            {
+                                Text = statusText,
+                                Modulate = new Color(0.7f, 0.75f, 0.85f, 0.85f),
+                                MouseFilter = Control.MouseFilterEnum.Pass
+                            };
+                            textVBox.AddChild(subLabel);
+                        }
+                        row.AddChild(textVBox);
+
+                        var rmBtn = new Button { Text = " Remove ", TooltipText = $"Remove {relicName}" };
+                        string relTypeName = relic.GetType().Name;
+                        rmBtn.Pressed += () =>
+                        {
+                            ModLogger.Verbose("ModSettingsDialog", $"Remove relic clicked for '{relTypeName}'");
+                            RelicDirector.RemoveRelics(new[] { capturedRelic });
+                        };
+                        row.AddChild(rmBtn);
+
+                        _equippedRelicWidgets[relic] = (selectCb, style, defaultBorder);
+                        _activeRelicsGrid.AddChild(panel);
                     }
-                    row.AddChild(textVBox);
-
-                    var rmBtn = new Button { Text = " Remove ", TooltipText = $"Remove {relicName}" };
-                    string relTypeName = relic.GetType().Name;
-                    rmBtn.Pressed += () => 
+                    catch (Exception ex)
                     {
-                        ModLogger.Verbose("ModSettingsDialog", $"Remove relic clicked for '{relTypeName}'");
-                        RelicDirector.RemoveRelics(new[] { capturedRelic });
-                    };
-                    row.AddChild(rmBtn);
-
-                    _activeRelicsGrid.AddChild(panel);
+                        if (panel != null && !panel.IsInsideTree()) panel.QueueFree();
+                        ModLogger.Warn($"RefreshRealTimeRelicTabs: skipped relic '{relic.GetType().Name}': {ex.Message}");
+                    }
                 }
                 UpdateEquippedRelicsButton();
             }
