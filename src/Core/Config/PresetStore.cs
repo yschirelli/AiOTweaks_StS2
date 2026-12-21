@@ -9,6 +9,8 @@ namespace AIOTweaks.Core.Config;
 
 [JsonSerializable(typeof(TweakPreset))]
 [JsonSerializable(typeof(Dictionary<string, TweakPreset>))]
+[JsonSerializable(typeof(FavoritesConfig))]
+[JsonSerializable(typeof(List<string>))]
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNameCaseInsensitive = true)]
 internal partial class PresetsJsonContext : JsonSerializerContext
 {
@@ -27,6 +29,9 @@ public sealed class TweakPreset
 
     [JsonPropertyName("combatSandbox")]
     public CombatSandboxConfig CombatSandbox { get; set; } = new();
+
+    [JsonPropertyName("favorites")]
+    public FavoritesConfig Favorites { get; set; } = new();
 }
 
 /// <summary>
@@ -137,7 +142,8 @@ public static class PresetStore
                 Name = string.IsNullOrWhiteSpace(preset.Name) ? trimmed : preset.Name,
                 SavedAtUtc = preset.SavedAtUtc,
                 PreRunTweaks = (preset.PreRunTweaks ?? new PreRunTweaksConfig()).Clone(),
-                CombatSandbox = (preset.CombatSandbox ?? new CombatSandboxConfig()).Clone()
+                CombatSandbox = (preset.CombatSandbox ?? new CombatSandboxConfig()).Clone(),
+                Favorites = (preset.Favorites ?? new FavoritesConfig()).Clone()
             };
         }
     }
@@ -147,7 +153,7 @@ public static class PresetStore
         return Get(presetsPath, name, onError) != null;
     }
 
-    public static bool Save(string presetsPath, string name, PreRunTweaksConfig? preRunTweaks, CombatSandboxConfig? combatSandbox, Action<string, Exception?>? onError = null)
+    public static bool Save(string presetsPath, string name, PreRunTweaksConfig? preRunTweaks, CombatSandboxConfig? combatSandbox, Action<string, Exception?>? onError = null, FavoritesConfig? favorites = null)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -169,9 +175,35 @@ public static class PresetStore
                 Name = trimmed,
                 SavedAtUtc = DateTime.UtcNow,
                 PreRunTweaks = (preRunTweaks ?? new PreRunTweaksConfig()).Clone(),
-                CombatSandbox = (combatSandbox ?? new CombatSandboxConfig()).Clone()
+                CombatSandbox = (combatSandbox ?? new CombatSandboxConfig()).Clone(),
+                Favorites = (favorites ?? new FavoritesConfig()).Clone()
             };
 
+            return SaveDictionary(presetsPath, presets, onError);
+        }
+    }
+
+    public static bool UpdateFavoritesOnly(string presetsPath, string name, FavoritesConfig favorites, Action<string, Exception?>? onError = null)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        string trimmed = name.Trim();
+        lock (PresetsLock)
+        {
+            if (!TryLoadDictionary(presetsPath, out var presets, onError))
+            {
+                return false;
+            }
+
+            if (!presets.TryGetValue(trimmed, out var preset) || preset == null)
+            {
+                return false;
+            }
+
+            preset.Favorites = (favorites ?? new FavoritesConfig()).Clone();
             return SaveDictionary(presetsPath, presets, onError);
         }
     }

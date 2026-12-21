@@ -19,6 +19,9 @@ public partial class ModSettingsDialog : CanvasLayer
     private Action? _syncDefaultCardPoolFilter;
     private bool _hasUserEditedPoolFilter = false;
     private Button? _addSelectedToHandBtn;
+    private Button? _cardFavoritesFilterBtn;
+    private Action? _applyCardCatalogFilter;
+    private readonly Dictionary<string, Button> _cardFavoriteButtons = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, HashSet<MegaCrit.Sts2.Core.Models.CardModel>> _selectedPileCards = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<MegaCrit.Sts2.Core.Models.CardModel>> _currentPileCards = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Dictionary<MegaCrit.Sts2.Core.Models.CardModel, (CheckBox Check, StyleBoxFlat Style)>> _pileTileWidgets = new(StringComparer.OrdinalIgnoreCase);
@@ -178,6 +181,20 @@ public partial class ModSettingsDialog : CanvasLayer
             selectedRarities,
             () => applyFilter?.Invoke());
 
+        var favFilterBtn = new Button
+        {
+            Text = "★ Favorites",
+            ToggleMode = true,
+            TooltipText = "Show only favorited cards"
+        };
+        _cardFavoritesFilterBtn = favFilterBtn;
+        favFilterBtn.Toggled += active =>
+        {
+            favFilterBtn.Modulate = active ? new Color(1f, 0.84f, 0.25f, 1f) : Colors.White;
+            applyFilter?.Invoke();
+        };
+        filterRow.AddChild(favFilterBtn);
+
         root.AddChild(filterRow);
         root.AddChild(new HSeparator());
 
@@ -201,6 +218,7 @@ public partial class ModSettingsDialog : CanvasLayer
         var allCards = AIOTweaks.Core.GameHelper.GetAllCardIds();
         var cardToPool = AIOTweaks.Core.GameHelper.GetCardPoolMapping();
         _availableCardEntries.Clear();
+        _cardFavoriteButtons.Clear();
 
         foreach (var c in allCards)
         {
@@ -249,6 +267,31 @@ public partial class ModSettingsDialog : CanvasLayer
                 updateCatalogSelectionButtons();
             };
             selectRow.AddChild(selectCb);
+            selectRow.AddChild(new Control
+            {
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                MouseFilter = Control.MouseFilterEnum.Pass
+            });
+            string favCardId = c;
+            var favBtn = new Button
+            {
+                Flat = true,
+                CustomMinimumSize = new Vector2(26, 26),
+                FocusMode = Control.FocusModeEnum.None
+            };
+            favBtn.AddThemeFontSizeOverride("font_size", 16);
+            ApplyFavoriteButtonVisual(favBtn, ConfigManager.IsFavorite("cards", favCardId));
+            favBtn.Pressed += () =>
+            {
+                bool nowFav = ConfigManager.ToggleFavorite("cards", favCardId);
+                ApplyFavoriteButtonVisual(favBtn, nowFav);
+                if (_cardFavoritesFilterBtn != null && GodotObject.IsInstanceValid(_cardFavoritesFilterBtn) && _cardFavoritesFilterBtn.ButtonPressed)
+                {
+                    _applyCardCatalogFilter?.Invoke();
+                }
+            };
+            selectRow.AddChild(favBtn);
+            _cardFavoriteButtons[favCardId] = favBtn;
             cardVbox.AddChild(selectRow);
 
             Texture2D? tex = ResolveCardPortrait(canonical, c);
@@ -316,6 +359,9 @@ public partial class ModSettingsDialog : CanvasLayer
         applyFilter = () =>
         {
             string q = searchInput.Text.Trim();
+            bool onlyFavorites = _cardFavoritesFilterBtn != null &&
+                                 GodotObject.IsInstanceValid(_cardFavoritesFilterBtn) &&
+                                 _cardFavoritesFilterBtn.ButtonPressed;
 
             foreach (var entry in _availableCardEntries)
             {
@@ -324,10 +370,12 @@ public partial class ModSettingsDialog : CanvasLayer
                 bool matchesPool = selectedPools.Count == 0 || (!string.IsNullOrEmpty(entry.PoolId) && selectedPools.Contains(entry.PoolId));
                 bool matchesType = selectedTypes.Count == 0 || selectedTypes.Contains(entry.CardType);
                 bool matchesRarity = selectedRarities.Count == 0 || selectedRarities.Contains(entry.CardRarity);
+                bool matchesFavorite = !onlyFavorites || ConfigManager.IsFavorite("cards", entry.Id);
 
-                entry.Container.Visible = matchesSearch && matchesPool && matchesType && matchesRarity;
+                entry.Container.Visible = matchesSearch && matchesPool && matchesType && matchesRarity && matchesFavorite;
             }
         };
+        _applyCardCatalogFilter = applyFilter;
 
         _syncDefaultCardPoolFilter = () =>
         {
@@ -538,6 +586,36 @@ public partial class ModSettingsDialog : CanvasLayer
         };
         titleBox.AddChild(rmSelectedBtn);
 
+        var upgSelectedBtn = new Button
+        {
+            Text = "Upg +",
+            Icon = ModIcons.Get("upgrade", new Color(0.45f, 0.95f, 0.55f)),
+            Disabled = true,
+            TooltipText = "Upgrade all selected cards (+1 level)"
+        };
+        upgSelectedBtn.Pressed += () =>
+        {
+            var toUpgrade = selectedSet.ToList();
+            if (toUpgrade.Count == 0) return;
+            CardDirector.UpgradeCards(toUpgrade, 1);
+        };
+        titleBox.AddChild(upgSelectedBtn);
+
+        var downSelectedBtn = new Button
+        {
+            Text = "Upg -",
+            Icon = ModIcons.Get("discard", new Color(1f, 0.72f, 0.35f)),
+            Disabled = true,
+            TooltipText = "Downgrade all selected cards (-1 level)"
+        };
+        downSelectedBtn.Pressed += () =>
+        {
+            var toDowngrade = selectedSet.ToList();
+            if (toDowngrade.Count == 0) return;
+            CardDirector.DowngradeCards(toDowngrade, 1);
+        };
+        titleBox.AddChild(downSelectedBtn);
+
         _updatePileSelectionButtons[pileKey] = () =>
         {
             int count = selectedSet.Count;
@@ -546,8 +624,44 @@ public partial class ModSettingsDialog : CanvasLayer
                 rmSelectedBtn.Text = $"Remove Selected ({count})";
                 rmSelectedBtn.Disabled = count == 0;
             }
+            if (GodotObject.IsInstanceValid(upgSelectedBtn))
+            {
+                upgSelectedBtn.Text = count > 0 ? $"Upg + ({count})" : "Upg +";
+                upgSelectedBtn.Disabled = count == 0 || !selectedSet.Any(c => c != null && c.MaxUpgradeLevel > 0);
+            }
+            if (GodotObject.IsInstanceValid(downSelectedBtn))
+            {
+                downSelectedBtn.Text = count > 0 ? $"Upg - ({count})" : "Upg -";
+                downSelectedBtn.Disabled = count == 0 || !selectedSet.Any(c => c != null && c.CurrentUpgradeLevel > 0);
+            }
             extraUpdate?.Invoke();
         };
+    }
+
+    private static void ApplyFavoriteButtonVisual(Button? btn, bool isFavorite)
+    {
+        if (btn == null || !GodotObject.IsInstanceValid(btn)) return;
+        btn.Text = isFavorite ? "★" : "☆";
+        btn.Modulate = isFavorite
+            ? new Color(1f, 0.84f, 0.25f, 1f)
+            : new Color(0.60f, 0.65f, 0.75f, 0.75f);
+        btn.TooltipText = isFavorite ? "Remove from favorites" : "Add to favorites";
+    }
+
+    private void RefreshCardFavoritesVisuals()
+    {
+        foreach (var kvp in _cardFavoriteButtons)
+        {
+            if (kvp.Value == null || !GodotObject.IsInstanceValid(kvp.Value)) continue;
+            ApplyFavoriteButtonVisual(kvp.Value, ConfigManager.IsFavorite("cards", kvp.Key));
+        }
+
+        if (_cardFavoritesFilterBtn != null &&
+            GodotObject.IsInstanceValid(_cardFavoritesFilterBtn) &&
+            _cardFavoritesFilterBtn.ButtonPressed)
+        {
+            _applyCardCatalogFilter?.Invoke();
+        }
     }
 
     private Control BuildDeckSubTab()
@@ -563,72 +677,44 @@ public partial class ModSettingsDialog : CanvasLayer
         {
             Text = "Upgrade All",
             Icon = ModIcons.Get("upgrade", new Color(0.45f, 0.95f, 0.55f)),
-            TooltipText = "Upgrade selected cards (+1), or all deck cards if none are selected"
+            TooltipText = "Upgrade all cards in deck (+1 level)"
         };
         var downgradeAllBtn = new Button
         {
             Text = "Downgrade All",
             Icon = ModIcons.Get("discard", new Color(1f, 0.72f, 0.35f)),
-            TooltipText = "Downgrade selected cards (-1), or all upgraded deck cards if none are selected"
+            TooltipText = "Downgrade all upgraded cards in deck (-1 level)"
         };
 
         AddPileSelectionToolbarButtons(titleBox, "deck", "Remove Selected Cards", () =>
         {
-            var selected = GetOrCreatePileSelection("deck");
             _currentPileCards.TryGetValue("deck", out var deckList);
-            int selCount = selected.Count;
 
             if (GodotObject.IsInstanceValid(upgradeAllBtn))
             {
-                upgradeAllBtn.Text = selCount > 0 ? $"Upgrade ({selCount})" : "Upgrade All";
-                upgradeAllBtn.Disabled = selCount == 0 && (deckList == null || deckList.Count == 0);
+                upgradeAllBtn.Disabled = deckList == null || deckList.Count == 0;
             }
             if (GodotObject.IsInstanceValid(downgradeAllBtn))
             {
-                downgradeAllBtn.Text = selCount > 0 ? $"Downgrade ({selCount})" : "Downgrade All";
-                bool anyCanDowngrade = selCount > 0
-                    ? selected.Any(c => c != null && c.CurrentUpgradeLevel > 0)
-                    : (deckList != null && deckList.Any(c => c != null && c.CurrentUpgradeLevel > 0));
+                bool anyCanDowngrade = deckList != null && deckList.Any(c => c != null && c.CurrentUpgradeLevel > 0);
                 downgradeAllBtn.Disabled = !anyCanDowngrade;
             }
         });
 
-        upgradeAllBtn.Pressed += () =>
-        {
-            var selected = GetOrCreatePileSelection("deck").ToList();
-            if (selected.Count > 0)
-            {
-                CardDirector.UpgradeCards(selected, 1);
-            }
-            else
-            {
-                ShowDeckConfirmation(
-                    "Upgrade All",
-                    "Upgrade all cards in your deck by +1 level?",
-                    () => CardDirector.UpgradeAllCardsInDeck(1),
-                    confirmText: "Upgrade All",
-                    isDestructive: false);
-            }
-        };
+        upgradeAllBtn.Pressed += () => ShowDeckConfirmation(
+            "Upgrade All",
+            "Upgrade all cards in your deck by +1 level?",
+            () => CardDirector.UpgradeAllCardsInDeck(1),
+            confirmText: "Upgrade All",
+            isDestructive: false);
         titleBox.AddChild(upgradeAllBtn);
 
-        downgradeAllBtn.Pressed += () =>
-        {
-            var selected = GetOrCreatePileSelection("deck").ToList();
-            if (selected.Count > 0)
-            {
-                CardDirector.DowngradeCards(selected, 1);
-            }
-            else
-            {
-                ShowDeckConfirmation(
-                    "Downgrade All",
-                    "Downgrade all upgraded cards in your deck by -1 level?",
-                    () => CardDirector.DowngradeAllCardsInDeck(1),
-                    confirmText: "Downgrade All",
-                    isDestructive: false);
-            }
-        };
+        downgradeAllBtn.Pressed += () => ShowDeckConfirmation(
+            "Downgrade All",
+            "Downgrade all upgraded cards in your deck by -1 level?",
+            () => CardDirector.DowngradeAllCardsInDeck(1),
+            confirmText: "Downgrade All",
+            isDestructive: false);
         titleBox.AddChild(downgradeAllBtn);
 
         var removeCursesBtn = new Button
@@ -1018,24 +1104,30 @@ public partial class ModSettingsDialog : CanvasLayer
                 }
                 else if (pileType == "hand")
                 {
-                    var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Exhaust card" };
-                    exhaustBtn.Pressed += () => CardDirector.ExhaustCard(targetCard);
-                    actionGrid.AddChild(exhaustBtn);
+                    var toDrawBtn = new Button { Text = "→ Draw", TooltipText = "Move to Draw pile" };
+                    toDrawBtn.Pressed += () => CardDirector.MoveCardToPile(targetCard, MegaCrit.Sts2.Core.Entities.Cards.PileType.Draw);
+                    var toDiscardBtn = new Button { Text = "→ Discard", TooltipText = "Move to Discard pile" };
+                    toDiscardBtn.Pressed += () => CardDirector.MoveCardToPile(targetCard, MegaCrit.Sts2.Core.Entities.Cards.PileType.Discard);
+                    var toExhaustBtn = new Button { Text = "→ Exhaust", TooltipText = "Move to Exhaust pile" };
+                    toExhaustBtn.Pressed += () => CardDirector.MoveCardToPile(targetCard, MegaCrit.Sts2.Core.Entities.Cards.PileType.Exhaust);
+                    actionGrid.AddChild(toDrawBtn);
+                    actionGrid.AddChild(toDiscardBtn);
+                    actionGrid.AddChild(toExhaustBtn);
                 }
                 else if (pileType == "draw" || pileType == "discard")
                 {
-                    var handBtn = new Button { Text = "Draw", TooltipText = "Draw to hand" };
-                    handBtn.Pressed += () => CardDirector.DrawCardToHand(targetCard);
-                    var exhaustBtn = new Button { Text = "Exhaust", TooltipText = "Exhaust card" };
-                    exhaustBtn.Pressed += () => CardDirector.ExhaustCard(targetCard);
-                    actionGrid.AddChild(handBtn);
-                    actionGrid.AddChild(exhaustBtn);
+                    var toHandBtn = new Button { Text = "→ Hand", TooltipText = "Move to Hand" };
+                    toHandBtn.Pressed += () => CardDirector.MoveCardToPile(targetCard, MegaCrit.Sts2.Core.Entities.Cards.PileType.Hand);
+                    var toExhaustBtn = new Button { Text = "→ Exhaust", TooltipText = "Move to Exhaust pile" };
+                    toExhaustBtn.Pressed += () => CardDirector.MoveCardToPile(targetCard, MegaCrit.Sts2.Core.Entities.Cards.PileType.Exhaust);
+                    actionGrid.AddChild(toHandBtn);
+                    actionGrid.AddChild(toExhaustBtn);
                 }
                 else if (pileType == "exhaust")
                 {
-                    var handBtn = new Button { Text = "Draw to Hand", TooltipText = "Recover to hand" };
-                    handBtn.Pressed += () => CardDirector.DrawCardToHand(targetCard);
-                    actionGrid.AddChild(handBtn);
+                    var toHandBtn = new Button { Text = "→ Hand", TooltipText = "Move to Hand" };
+                    toHandBtn.Pressed += () => CardDirector.MoveCardToPile(targetCard, MegaCrit.Sts2.Core.Entities.Cards.PileType.Hand);
+                    actionGrid.AddChild(toHandBtn);
                 }
 
                 var downBtn = new Button

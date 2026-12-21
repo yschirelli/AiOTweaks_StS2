@@ -141,6 +141,28 @@ public partial class ModSettingsDialog : CanvasLayer
     private Label? _tweaksRunLockNoticeLabel;
     private PanelContainer? _tweaksRunLockNoticeContainer;
 
+    private PanelContainer? _customRunStatusPill;
+    private StyleBoxFlat? _customRunStatusStyle;
+    private Label? _customRunStatusLabel;
+    private Button? _revertToStandardBtn;
+
+    private CheckBox? _miniHudEnabledCheck;
+    private CheckBox? _miniHudHideWhenIdleCheck;
+    private HSlider? _miniHudOpacitySlider;
+    private Label? _miniHudOpacityLabel;
+    private CheckBox? _miniHudShowGodModeCheck;
+    private CheckBox? _miniHudShowInfEnergyCheck;
+    private CheckBox? _miniHudShowOneHitKillCheck;
+    private CheckBox? _miniHudShowInfPotionsCheck;
+    private CheckBox? _miniHudShowNoExhaustCheck;
+    private CheckBox? _miniHudShowInfStarsCheck;
+    private CheckBox? _miniHudShowKeepBlockCheck;
+    private CheckBox? _miniHudShowKeepEtherealCheck;
+    private CheckBox? _miniHudShowNoAfflictionsCheck;
+    private CheckBox? _miniHudShowFreeMapNavCheck;
+    private CheckBox? _miniHudShowGameSpeedCheck;
+    private CheckBox? _miniHudShowEndlessLoopCheck;
+
     private HSlider? _playerDmgSlider;
     private HSlider? _playerDefSlider;
     private SpinBox? _maxEnergySpin;
@@ -1024,6 +1046,15 @@ public partial class ModSettingsDialog : CanvasLayer
     {
         if (_isLoadingSettings) return;
         SaveSettingsValues(persistToDisk);
+        UpdateCustomRunStatusPill();
+    }
+
+    private void RefreshAllFavoritesVisuals()
+    {
+        RefreshCardFavoritesVisuals();
+        RefreshRelicFavoritesVisuals();
+        RefreshPotionFavoritesVisuals();
+        RefreshStatusFavoritesVisuals();
     }
 
     private static PanelContainer CreateSectionCard(
@@ -1682,6 +1713,9 @@ public partial class ModSettingsDialog : CanvasLayer
         RefreshCombatCheatToggleVisuals();
 
         RefreshPresetsDropdown(_presetNameInput?.Text?.Trim());
+        LoadMiniHudControls();
+        UpdateCustomRunStatusPill();
+        RefreshAllFavoritesVisuals();
 
         var player = GameHelper.GetActivePlayer();
         var selectedChar = GameHelper.GetSelectedCharacterModel();

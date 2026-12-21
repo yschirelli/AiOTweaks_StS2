@@ -15,6 +15,10 @@ namespace AIOTweaks.UI.Menu;
 
 public partial class ModSettingsDialog : CanvasLayer
 {
+    private Button? _potionFavoritesFilterBtn;
+    private Action? _applyPotionCatalogFilter;
+    private readonly List<(string Id, string DisplayName, Button StarBtn)> _potionFavoriteButtons = new();
+
     private Control BuildPotionsTab()
     {
         var potionsRoot = new VBoxContainer { Name = "Potions", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
@@ -48,6 +52,7 @@ public partial class ModSettingsDialog : CanvasLayer
         root.AddChild(new Label { Text = "Potions:", Modulate = new Color(0.4f, 0.8f, 1f), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
 
         var filterRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        filterRow.AddThemeConstantOverride("separation", 6);
         var searchInput = new LineEdit
         {
             PlaceholderText = "Search potions...",
@@ -62,6 +67,20 @@ public partial class ModSettingsDialog : CanvasLayer
         rarityOption.AddItem("Uncommon", 2);
         rarityOption.AddItem("Rare", 3);
         filterRow.AddChild(rarityOption);
+
+        _potionFavoritesFilterBtn = new Button
+        {
+            Text = "★ Favorites",
+            ToggleMode = true,
+            TooltipText = "Show only favorited potions"
+        };
+        UpdatePotionFavFilterVisual(_potionFavoritesFilterBtn, false);
+        _potionFavoritesFilterBtn.Toggled += active =>
+        {
+            UpdatePotionFavFilterVisual(_potionFavoritesFilterBtn, active);
+            _applyPotionCatalogFilter?.Invoke();
+        };
+        filterRow.AddChild(_potionFavoritesFilterBtn);
 
         root.AddChild(filterRow);
         root.AddChild(new HSeparator());
@@ -83,6 +102,7 @@ public partial class ModSettingsDialog : CanvasLayer
         scroll.AddChild(grid);
 
         _availablePotionEntries.Clear();
+        _potionFavoriteButtons.Clear();
         var allPotions = GameHelper.GetAllPotionInfos();
 
         foreach (var potion in allPotions)
@@ -160,13 +180,33 @@ public partial class ModSettingsDialog : CanvasLayer
 
             hCardBox.AddChild(textVBox);
 
+            string capturedId = potion.TypeName;
+            string capturedTitle = potion.Title;
+            var favBtn = new Button
+            {
+                Flat = true,
+                CustomMinimumSize = new Vector2(28, 28),
+                FocusMode = Control.FocusModeEnum.None
+            };
+            UpdatePotionFavStarVisual(favBtn, ConfigManager.IsFavorite("potions", capturedId), capturedTitle);
+            favBtn.Pressed += () =>
+            {
+                bool isFav = ConfigManager.ToggleFavorite("potions", capturedId);
+                UpdatePotionFavStarVisual(favBtn, isFav, capturedTitle);
+                if (_potionFavoritesFilterBtn != null && GodotObject.IsInstanceValid(_potionFavoritesFilterBtn) && _potionFavoritesFilterBtn.ButtonPressed)
+                {
+                    _applyPotionCatalogFilter?.Invoke();
+                }
+            };
+            hCardBox.AddChild(favBtn);
+            _potionFavoriteButtons.Add((capturedId, capturedTitle, favBtn));
+
             var addBtn = new Button
             {
                 Text = " + ",
                 TooltipText = $"Add {potion.Title}",
                 CustomMinimumSize = new Vector2(36, 32)
             };
-            string capturedId = potion.TypeName;
             addBtn.Pressed += () => PotionDirector.AddPotion(capturedId);
             hCardBox.AddChild(addBtn);
 
@@ -176,13 +216,19 @@ public partial class ModSettingsDialog : CanvasLayer
             _availablePotionEntries.Add(new ItemEntry(potion.TypeName, potion.Title, card, titleLbl, potion.Rarity.ToString(), potion.Description));
         }
 
-        void ApplyFilter()
+        _applyPotionCatalogFilter = () =>
         {
+            if (!GodotObject.IsInstanceValid(searchInput) || !GodotObject.IsInstanceValid(rarityOption)) return;
             string query = searchInput.Text.Trim();
             int rarityIdx = rarityOption.Selected;
+            bool favoritesOnly = _potionFavoritesFilterBtn != null &&
+                                 GodotObject.IsInstanceValid(_potionFavoritesFilterBtn) &&
+                                 _potionFavoritesFilterBtn.ButtonPressed;
 
             foreach (var entry in _availablePotionEntries)
             {
+                if (!GodotObject.IsInstanceValid(entry.Card)) continue;
+
                 bool matchesQuery = string.IsNullOrEmpty(query) ||
                     entry.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                     entry.Id.Contains(query, StringComparison.OrdinalIgnoreCase) ||
@@ -193,14 +239,52 @@ public partial class ModSettingsDialog : CanvasLayer
                     (rarityIdx == 2 && entry.Rarity.Equals("Uncommon", StringComparison.OrdinalIgnoreCase)) ||
                     (rarityIdx == 3 && entry.Rarity.Equals("Rare", StringComparison.OrdinalIgnoreCase));
 
-                entry.Card.Visible = matchesQuery && matchesRarity;
-            }
-        }
+                bool matchesFavorite = !favoritesOnly || ConfigManager.IsFavorite("potions", entry.Id);
 
-        searchInput.TextChanged += _ => ApplyFilter();
-        rarityOption.ItemSelected += _ => ApplyFilter();
+                entry.Card.Visible = matchesQuery && matchesRarity && matchesFavorite;
+            }
+        };
+
+        searchInput.TextChanged += _ => _applyPotionCatalogFilter?.Invoke();
+        rarityOption.ItemSelected += _ => _applyPotionCatalogFilter?.Invoke();
 
         return root;
+    }
+
+    private void RefreshPotionFavoritesVisuals()
+    {
+        foreach (var (id, displayName, starBtn) in _potionFavoriteButtons)
+        {
+            if (!GodotObject.IsInstanceValid(starBtn)) continue;
+            UpdatePotionFavStarVisual(starBtn, ConfigManager.IsFavorite("potions", id), displayName);
+        }
+
+        if (_potionFavoritesFilterBtn != null && GodotObject.IsInstanceValid(_potionFavoritesFilterBtn))
+        {
+            UpdatePotionFavFilterVisual(_potionFavoritesFilterBtn, _potionFavoritesFilterBtn.ButtonPressed);
+        }
+
+        _applyPotionCatalogFilter?.Invoke();
+    }
+
+    private static void UpdatePotionFavStarVisual(Button? btn, bool isFavorite, string itemName)
+    {
+        if (btn == null || !GodotObject.IsInstanceValid(btn)) return;
+        btn.Text = isFavorite ? "★" : "☆";
+        btn.Modulate = isFavorite
+            ? new Color(1f, 0.82f, 0.25f)
+            : new Color(0.55f, 0.58f, 0.66f, 0.75f);
+        btn.TooltipText = isFavorite
+            ? $"Remove {itemName} from favorites"
+            : $"Add {itemName} to favorites";
+    }
+
+    private static void UpdatePotionFavFilterVisual(Button? btn, bool active)
+    {
+        if (btn == null || !GodotObject.IsInstanceValid(btn)) return;
+        btn.Modulate = active
+            ? new Color(1f, 0.85f, 0.30f)
+            : new Color(0.80f, 0.82f, 0.88f);
     }
 
     private Control BuildActivePotionsSubTab()

@@ -19,6 +19,12 @@ public partial class ModSettingsDialog : CanvasLayer
 {
     private SpinBox? _enemyHpBlockAmountSpin;
     private OptionButton? _orbSelectOption;
+    private Button? _playerStatusFavoritesFilterBtn;
+    private Button? _enemyStatusFavoritesFilterBtn;
+    private Action? _applyPlayerStatusCatalogFilter;
+    private Action? _applyEnemyStatusCatalogFilter;
+    private readonly List<(string Id, string DisplayName, Button StarBtn)> _playerStatusFavoriteButtons = new();
+    private readonly List<(string Id, string DisplayName, Button StarBtn)> _enemyStatusFavoriteButtons = new();
 
     private Control BuildCombatSandboxTab()
     {
@@ -615,6 +621,23 @@ public partial class ModSettingsDialog : CanvasLayer
         typeOption.AddItem(isEnemy ? "Buffs" : "Debuffs", 2);
         filterRow.AddChild(typeOption);
 
+        var favFilterBtn = new Button
+        {
+            Text = "★ Favorites",
+            ToggleMode = true,
+            TooltipText = "Show only favorited statuses"
+        };
+        UpdateStatusFavFilterVisual(favFilterBtn, false);
+        if (isEnemy) _enemyStatusFavoritesFilterBtn = favFilterBtn;
+        else _playerStatusFavoritesFilterBtn = favFilterBtn;
+        favFilterBtn.Toggled += active =>
+        {
+            UpdateStatusFavFilterVisual(favFilterBtn, active);
+            if (isEnemy) _applyEnemyStatusCatalogFilter?.Invoke();
+            else _applyPlayerStatusCatalogFilter?.Invoke();
+        };
+        filterRow.AddChild(favFilterBtn);
+
         var amountRow = new HBoxContainer();
         amountRow.AddChild(new Label { Text = "Amount: " });
         var localAmountSpin = new SpinBox { MinValue = 1, MaxValue = 999, Step = 1, Value = 1, CustomMinimumSize = new Vector2(85, 0) }.MakeNumericOnly();
@@ -641,6 +664,8 @@ public partial class ModSettingsDialog : CanvasLayer
         statusScroll.AddChild(grid);
 
         targetEntries.Clear();
+        var starButtonsList = isEnemy ? _enemyStatusFavoriteButtons : _playerStatusFavoriteButtons;
+        starButtonsList.Clear();
         var allPowers = GameHelper.GetAllPowerInfos();
 
         foreach (var power in allPowers)
@@ -707,13 +732,29 @@ public partial class ModSettingsDialog : CanvasLayer
 
             hCardBox.AddChild(textVBox);
 
+            string capturedId = power.TypeName;
+            string capturedDisplayName = power.DisplayName;
+            var favBtn = new Button
+            {
+                Flat = true,
+                CustomMinimumSize = new Vector2(26, 26),
+                FocusMode = Control.FocusModeEnum.None
+            };
+            UpdateStatusFavStarVisual(favBtn, ConfigManager.IsFavorite("statuses", capturedId), capturedDisplayName);
+            favBtn.Pressed += () =>
+            {
+                ConfigManager.ToggleFavorite("statuses", capturedId);
+                RefreshStatusFavoritesVisuals();
+            };
+            hCardBox.AddChild(favBtn);
+            starButtonsList.Add((capturedId, capturedDisplayName, favBtn));
+
             var applyBtn = new Button
             {
                 Text = " + ",
                 TooltipText = $"Apply {power.DisplayName}",
                 CustomMinimumSize = new Vector2(34, 28)
             };
-            string capturedId = power.TypeName;
             applyBtn.Pressed += () => onApply(capturedId, (int)localAmountSpin.Value);
             hCardBox.AddChild(applyBtn);
 
@@ -725,11 +766,15 @@ public partial class ModSettingsDialog : CanvasLayer
 
         void ApplyFilter()
         {
+            if (!GodotObject.IsInstanceValid(searchInput) || !GodotObject.IsInstanceValid(typeOption)) return;
             string query = searchInput.Text.Trim();
             int typeIdx = typeOption.Selected;
+            bool favoritesOnly = GodotObject.IsInstanceValid(favFilterBtn) && favFilterBtn.ButtonPressed;
 
             foreach (var entry in targetEntries)
             {
+                if (!GodotObject.IsInstanceValid(entry.Card)) continue;
+
                 bool matchesQuery = string.IsNullOrEmpty(query) ||
                     entry.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                     entry.Id.Contains(query, StringComparison.OrdinalIgnoreCase) ||
@@ -739,15 +784,68 @@ public partial class ModSettingsDialog : CanvasLayer
                     (typeIdx == 1 && entry.Rarity.Equals(firstType, StringComparison.OrdinalIgnoreCase)) ||
                     (typeIdx == 2 && entry.Rarity.Equals(secondType, StringComparison.OrdinalIgnoreCase));
 
-                entry.Card.Visible = matchesQuery && matchesType;
+                bool matchesFavorite = !favoritesOnly || ConfigManager.IsFavorite("statuses", entry.Id);
+
+                entry.Card.Visible = matchesQuery && matchesType && matchesFavorite;
             }
         }
+
+        if (isEnemy) _applyEnemyStatusCatalogFilter = ApplyFilter;
+        else _applyPlayerStatusCatalogFilter = ApplyFilter;
 
         searchInput.TextChanged += _ => ApplyFilter();
         typeOption.ItemSelected += _ => ApplyFilter();
 
         var sectionColor = isEnemy ? new Color(1f, 0.45f, 0.45f) : new Color(0.45f, 0.95f, 0.65f);
         return CreateSectionCard("Apply Status", applyBox, sectionColor);
+    }
+
+    private void RefreshStatusFavoritesVisuals()
+    {
+        foreach (var (id, displayName, starBtn) in _playerStatusFavoriteButtons)
+        {
+            if (!GodotObject.IsInstanceValid(starBtn)) continue;
+            UpdateStatusFavStarVisual(starBtn, ConfigManager.IsFavorite("statuses", id), displayName);
+        }
+
+        foreach (var (id, displayName, starBtn) in _enemyStatusFavoriteButtons)
+        {
+            if (!GodotObject.IsInstanceValid(starBtn)) continue;
+            UpdateStatusFavStarVisual(starBtn, ConfigManager.IsFavorite("statuses", id), displayName);
+        }
+
+        if (_playerStatusFavoritesFilterBtn != null && GodotObject.IsInstanceValid(_playerStatusFavoritesFilterBtn))
+        {
+            UpdateStatusFavFilterVisual(_playerStatusFavoritesFilterBtn, _playerStatusFavoritesFilterBtn.ButtonPressed);
+        }
+
+        if (_enemyStatusFavoritesFilterBtn != null && GodotObject.IsInstanceValid(_enemyStatusFavoritesFilterBtn))
+        {
+            UpdateStatusFavFilterVisual(_enemyStatusFavoritesFilterBtn, _enemyStatusFavoritesFilterBtn.ButtonPressed);
+        }
+
+        _applyPlayerStatusCatalogFilter?.Invoke();
+        _applyEnemyStatusCatalogFilter?.Invoke();
+    }
+
+    private static void UpdateStatusFavStarVisual(Button? btn, bool isFavorite, string itemName)
+    {
+        if (btn == null || !GodotObject.IsInstanceValid(btn)) return;
+        btn.Text = isFavorite ? "★" : "☆";
+        btn.Modulate = isFavorite
+            ? new Color(1f, 0.82f, 0.25f)
+            : new Color(0.55f, 0.58f, 0.66f, 0.75f);
+        btn.TooltipText = isFavorite
+            ? $"Remove {itemName} from favorites"
+            : $"Add {itemName} to favorites";
+    }
+
+    private static void UpdateStatusFavFilterVisual(Button? btn, bool active)
+    {
+        if (btn == null || !GodotObject.IsInstanceValid(btn)) return;
+        btn.Modulate = active
+            ? new Color(1f, 0.85f, 0.30f)
+            : new Color(0.80f, 0.82f, 0.88f);
     }
 
     private void RefreshRealTimeStatusTabs()

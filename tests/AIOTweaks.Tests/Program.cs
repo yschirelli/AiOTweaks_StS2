@@ -731,5 +731,318 @@ Run("ModMath: ComputeCountdownRawValue inverts remaining uses against base total
     AssertEqual(3, ModMath.ComputeCountdownRawValue(3, -4));
 });
 
+Run("PresetStore: UpdateFavoritesOnly updates only Favorites and refuses corrupt JSON", () =>
+{
+    string tempDir = Path.Combine(Path.GetTempPath(), $"aiotweaks_fav_test_{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tempDir);
+    try
+    {
+        string presetsPath = Path.Combine(tempDir, "presets.json");
+        var initialTweaks = new PreRunTweaksConfig { MapRoomCount = 24, GoldRewardMultiplier = 1.75f, CustomSeed = "KEEPME" };
+        var initialSandbox = new CombatSandboxConfig { GodMode = true, BonusDrawPerTurn = 2 };
+        var initialFavs = new FavoritesConfig
+        {
+            Cards = new List<string> { "StrikeRed" },
+            Relics = new List<string> { "Vajra" }
+        };
+
+        AssertEqual(true, PresetStore.Save(presetsPath, "MyPreset", initialTweaks, initialSandbox, null, initialFavs));
+
+        // Mutate in-memory tweaks/sandbox to verify UpdateFavoritesOnly ignores them and only persists Favorites
+        initialTweaks.MapRoomCount = 40;
+        initialTweaks.GoldRewardMultiplier = 9.0f;
+        initialSandbox.GodMode = false;
+        initialSandbox.InfiniteEnergy = true;
+
+        var updatedFavs = new FavoritesConfig
+        {
+            Cards = new List<string> { "Bash", "PommelStrike" },
+            Potions = new List<string> { "FirePotion" },
+            Statuses = new List<string> { "VulnerablePower" }
+        };
+
+        AssertEqual(true, PresetStore.UpdateFavoritesOnly(presetsPath, "mypreset", updatedFavs));
+
+        // Mutate updatedFavs after call to verify deep clone was persisted
+        updatedFavs.Cards.Add("ShouldNotAppear");
+
+        var loaded = PresetStore.Get(presetsPath, "MyPreset");
+        AssertTrue(loaded != null, "Expected preset 'MyPreset' to exist");
+        AssertEqual(24, loaded!.PreRunTweaks.MapRoomCount);
+        AssertEqual(1.75f, loaded.PreRunTweaks.GoldRewardMultiplier);
+        AssertEqual("KEEPME", loaded.PreRunTweaks.CustomSeed);
+        AssertEqual(true, loaded.CombatSandbox.GodMode);
+        AssertEqual(2, loaded.CombatSandbox.BonusDrawPerTurn);
+        AssertEqual(false, loaded.CombatSandbox.InfiniteEnergy);
+
+        AssertEqual(2, loaded.Favorites.Cards.Count);
+        AssertTrue(loaded.Favorites.Contains("cards", "Bash"), "Expected Bash in updated favorites");
+        AssertTrue(loaded.Favorites.Contains("cards", "PommelStrike"), "Expected PommelStrike in updated favorites");
+        AssertTrue(!loaded.Favorites.Contains("cards", "StrikeRed"), "Old card favorite should be replaced");
+        AssertEqual(0, loaded.Favorites.Relics.Count);
+        AssertTrue(loaded.Favorites.Contains("potions", "FirePotion"), "Expected FirePotion in updated favorites");
+        AssertTrue(loaded.Favorites.Contains("statuses", "VulnerablePower"), "Expected VulnerablePower in updated favorites");
+
+        // Unknown preset returns false
+        AssertEqual(false, PresetStore.UpdateFavoritesOnly(presetsPath, "DoesNotExist", new FavoritesConfig()));
+
+        // Corrupt JSON refusal preserves original bytes
+        const string corruptPayload = "{ invalid json :::";
+        File.WriteAllText(presetsPath, corruptPayload);
+        string? errMsg = null;
+        AssertEqual(false, PresetStore.UpdateFavoritesOnly(presetsPath, "MyPreset", new FavoritesConfig(), (m, _) => errMsg = m));
+        AssertTrue(errMsg != null, "Expected error callback on corrupt JSON UpdateFavoritesOnly");
+        AssertEqual(corruptPayload, File.ReadAllText(presetsPath));
+    }
+    finally
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+});
+
+Run("PreRunTweaksConfig: GetModifiedCustomTweaks returns descriptive labels and excludes QoL flags", () =>
+{
+    var defaults = new PreRunTweaksConfig();
+    AssertEqual(0, defaults.GetModifiedCustomTweaks().Count);
+    AssertEqual(false, defaults.IsCustomRun());
+
+    // QoL / non-custom flags must NOT appear or flip IsCustomRun
+    var qolOnly = new PreRunTweaksConfig
+    {
+        GameSpeedMultiplier = 2.5f,
+        BypassTutorialAndDiscoveryLocks = false,
+        ForceNeowBonus = false
+    };
+    AssertEqual(0, qolOnly.GetModifiedCustomTweaks().Count);
+    AssertEqual(false, qolOnly.IsCustomRun());
+
+    var custom = new PreRunTweaksConfig
+    {
+        CustomSeed = " TEST42 ",
+        MapRoomCount = 22,
+        FreeMapNavigation = true,
+        EndlessMode = new EndlessModeConfig { Enabled = true, EnemyScalingMultiplier = 3.0f },
+        MapNodeDistribution = new MapNodeDistributionConfig
+        {
+            EliteWeightMultiplier = 2.0f,
+            TreasureRoomMultiplier = 1.5f
+        },
+        GoldRewardMultiplier = 1.5f,
+        StartingGoldBonus = 100,
+        MaxEnergy = 4,
+        EnemyHealthMultiplier = 2.5f,
+        GuaranteedPotionDrops = true,
+        UnlimitedCardUpgrades = true
+    };
+    AssertEqual(true, custom.IsCustomRun());
+    var labels = custom.GetModifiedCustomTweaks();
+    AssertEqual(12, labels.Count);
+    AssertTrue(labels.Contains("Elite Weight: 2x"), "Expected Elite Weight label");
+    AssertTrue(labels.Contains("Treasure Weight: 1.5x"), "Expected Treasure Weight label");
+    AssertTrue(labels.Contains("Map Rooms: 22"), "Expected Map Rooms label");
+    AssertTrue(labels.Contains("Free Map Navigation"), "Expected Free Map Navigation label");
+    AssertTrue(labels.Contains("Endless Mode"), "Expected Endless Mode label");
+    AssertTrue(labels.Contains("Custom Seed: TEST42"), "Expected trimmed Custom Seed label");
+    AssertTrue(labels.Contains("Gold Reward: 1.5x"), "Expected Gold Reward label");
+    AssertTrue(labels.Contains("Starting Gold: +100"), "Expected Starting Gold label");
+    AssertTrue(labels.Contains("Max Energy: 4"), "Expected Max Energy label");
+    AssertTrue(labels.Contains("Enemy HP: 2.5x"), "Expected Enemy HP label");
+    AssertTrue(labels.Contains("Guaranteed Potion Drops"), "Expected Guaranteed Potion Drops label");
+    AssertTrue(labels.Contains("Unlimited Card Upgrades"), "Expected Unlimited Card Upgrades label");
+});
+
+Run("LoadoutStore: save, list, get, exists, delete round-trip and corrupt-JSON refusal", () =>
+{
+    string tempDir = Path.Combine(Path.GetTempPath(), $"aiotweaks_loadout_test_{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tempDir);
+    try
+    {
+        string loadoutsPath = Path.Combine(tempDir, "loadouts.json");
+        var loadout1 = new BuildLoadout
+        {
+            Name = "IroncladStrength",
+            CharacterId = "Ironclad",
+            Gold = 320,
+            CurrentHp = 65,
+            MaxHp = 80,
+            MaxPotionSlots = 4,
+            Cards = new List<LoadoutCardEntry>
+            {
+                new() { Id = "Bash", UpgradeLevel = 2, EnergyCost = 1 }
+            },
+            Relics = new List<LoadoutRelicEntry>
+            {
+                new() { Id = "Vajra" },
+                new() { Id = "PenNib", Counter = 7 }
+            },
+            Potions = new List<string> { "StrengthPotion" }
+        };
+        var loadout2 = new BuildLoadout { Name = "AlphaDeck", CharacterId = "Silent", Gold = 99 };
+
+        AssertEqual(true, LoadoutStore.Save(loadoutsPath, "IroncladStrength", loadout1));
+        AssertEqual(true, LoadoutStore.Save(loadoutsPath, "AlphaDeck", loadout2));
+
+        var names = LoadoutStore.List(loadoutsPath);
+        AssertEqual(2, names.Count);
+        AssertEqual("AlphaDeck", names[0]);
+        AssertEqual("IroncladStrength", names[1]);
+
+        AssertEqual(true, LoadoutStore.Exists(loadoutsPath, "ironcladstrength"));
+        var loaded = LoadoutStore.Get(loadoutsPath, "IRONCLADSTRENGTH");
+        AssertTrue(loaded != null, "Expected loadout to be found case-insensitively");
+        AssertEqual("Ironclad", loaded!.CharacterId);
+        AssertEqual(320, loaded.Gold);
+        AssertEqual(65, loaded.CurrentHp);
+        AssertEqual(80, loaded.MaxHp);
+        AssertEqual(4, loaded.MaxPotionSlots);
+        AssertEqual(1, loaded.Cards.Count);
+        AssertEqual(2, loaded.Cards[0].UpgradeLevel);
+        AssertEqual(1, loaded.Cards[0].EnergyCost);
+        AssertEqual(2, loaded.Relics.Count);
+        AssertEqual(null, loaded.Relics[0].Counter);
+        AssertEqual(7, loaded.Relics[1].Counter);
+        AssertEqual(1, loaded.Potions.Count);
+        AssertEqual("StrengthPotion", loaded.Potions[0]);
+
+        // Verify returned loadout is a deep clone
+        loaded.Gold = 0;
+        loaded.Cards.Clear();
+        loaded.Potions.Clear();
+        var reloaded = LoadoutStore.Get(loadoutsPath, "IroncladStrength");
+        AssertEqual(320, reloaded!.Gold);
+        AssertEqual(1, reloaded.Cards.Count);
+        AssertEqual(1, reloaded.Potions.Count);
+
+        // Delete
+        AssertEqual(true, LoadoutStore.Delete(loadoutsPath, "AlphaDeck"));
+        AssertEqual(false, LoadoutStore.Exists(loadoutsPath, "AlphaDeck"));
+        AssertEqual(false, LoadoutStore.Delete(loadoutsPath, "DoesNotExist"));
+        AssertEqual(1, LoadoutStore.List(loadoutsPath).Count);
+
+        // Corrupt JSON refusal must preserve original bytes
+        const string corruptPayload = "{ broken loadouts json";
+        File.WriteAllText(loadoutsPath, corruptPayload);
+        string? errMsg = null;
+        AssertEqual(false, LoadoutStore.Save(loadoutsPath, "Gamma", loadout2, (m, _) => errMsg = m));
+        AssertTrue(errMsg != null, "Expected error callback on corrupt JSON save");
+        AssertEqual(false, LoadoutStore.Delete(loadoutsPath, "IroncladStrength"));
+        AssertEqual(corruptPayload, File.ReadAllText(loadoutsPath));
+    }
+    finally
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+});
+
+Run("LoadoutCodec: AIOT1 encode/decode round-trip and validation rejections", () =>
+{
+    var original = new BuildLoadout
+    {
+        SchemaVersion = BuildLoadout.CurrentSchemaVersion,
+        Name = "FullRoundTrip",
+        CharacterId = "Ironclad",
+        Gold = 777,
+        CurrentHp = 42,
+        MaxHp = 95,
+        MaxPotionSlots = 5,
+        Cards = new List<LoadoutCardEntry>
+        {
+            new()
+            {
+                Id = "StrikeRed",
+                UpgradeLevel = 3,
+                EnergyCost = 0,
+                EnchantmentId = "Sharp",
+                EnchantmentAmount = 4m,
+                AddedKeywords = new List<string> { "Retain", "Innate" },
+                RemovedKeywords = new List<string> { "Exhaust" }
+            },
+            new()
+            {
+                Id = "Bash",
+                UpgradeLevel = 0
+            }
+        },
+        Relics = new List<LoadoutRelicEntry>
+        {
+            new() { Id = "Anchor" },
+            new() { Id = "IncenseBurner", Counter = 4 }
+        },
+        Potions = new List<string> { "FirePotion", "BlockPotion" }
+    };
+
+    string encoded = LoadoutCodec.Encode(original);
+    AssertTrue(encoded.StartsWith(LoadoutCodec.Prefix, StringComparison.Ordinal), "Encoded string must start with AIOT1:");
+
+    AssertEqual(true, LoadoutCodec.TryDecode(encoded, out var decoded, out string okErr));
+    AssertTrue(decoded != null, $"Expected successful decode, got error: {okErr}");
+    AssertEqual(BuildLoadout.CurrentSchemaVersion, decoded!.SchemaVersion);
+    AssertEqual("FullRoundTrip", decoded.Name);
+    AssertEqual("Ironclad", decoded.CharacterId);
+    AssertEqual(777, decoded.Gold);
+    AssertEqual(42, decoded.CurrentHp);
+    AssertEqual(95, decoded.MaxHp);
+    AssertEqual(5, decoded.MaxPotionSlots);
+
+    AssertEqual(2, decoded.Cards.Count);
+    AssertEqual("StrikeRed", decoded.Cards[0].Id);
+    AssertEqual(3, decoded.Cards[0].UpgradeLevel);
+    AssertEqual(0, decoded.Cards[0].EnergyCost);
+    AssertEqual("Sharp", decoded.Cards[0].EnchantmentId);
+    AssertEqual(4m, decoded.Cards[0].EnchantmentAmount);
+    AssertEqual(2, decoded.Cards[0].AddedKeywords!.Count);
+    AssertEqual("Retain", decoded.Cards[0].AddedKeywords![0]);
+    AssertEqual("Innate", decoded.Cards[0].AddedKeywords![1]);
+    AssertEqual(1, decoded.Cards[0].RemovedKeywords!.Count);
+    AssertEqual("Exhaust", decoded.Cards[0].RemovedKeywords![0]);
+    AssertEqual("Bash", decoded.Cards[1].Id);
+    AssertEqual(null, decoded.Cards[1].EnergyCost);
+
+    AssertEqual(2, decoded.Relics.Count);
+    AssertEqual("Anchor", decoded.Relics[0].Id);
+    AssertEqual(null, decoded.Relics[0].Counter);
+    AssertEqual("IncenseBurner", decoded.Relics[1].Id);
+    AssertEqual(4, decoded.Relics[1].Counter);
+
+    AssertEqual(2, decoded.Potions.Count);
+    AssertEqual("FirePotion", decoded.Potions[0]);
+    AssertEqual("BlockPotion", decoded.Potions[1]);
+
+    // Empty / invalid prefix rejection
+    AssertEqual(false, LoadoutCodec.TryDecode("   ", out _, out _));
+    AssertEqual(false, LoadoutCodec.TryDecode("AIOT2:abc", out _, out string prefixErr));
+    AssertTrue(prefixErr.Contains("prefix", StringComparison.OrdinalIgnoreCase), $"Expected prefix error, got '{prefixErr}'");
+
+    // Empty payload rejection
+    AssertEqual(false, LoadoutCodec.TryDecode(LoadoutCodec.Prefix, out _, out _));
+
+    // Oversized input rejection (> MaxEncodedLength)
+    string oversized = LoadoutCodec.Prefix + new string('A', LoadoutCodec.MaxEncodedLength);
+    AssertEqual(false, LoadoutCodec.TryDecode(oversized, out _, out string sizeErr));
+    AssertTrue(sizeErr.Contains("length", StringComparison.OrdinalIgnoreCase), $"Expected length error, got '{sizeErr}'");
+
+    // Invalid Base64Url rejection
+    AssertEqual(false, LoadoutCodec.TryDecode(LoadoutCodec.Prefix + "!!!invalid_base64!!!", out _, out _));
+    AssertEqual(false, LoadoutCodec.TryDecode(LoadoutCodec.Prefix + "A", out _, out _));
+
+    // Valid Base64Url but invalid GZip rejection
+    string badGzip = LoadoutCodec.Prefix + Convert.ToBase64String(new byte[] { 1, 2, 3, 4, 5, 6 }).TrimEnd('=');
+    AssertEqual(false, LoadoutCodec.TryDecode(badGzip, out _, out string gzipErr));
+    AssertTrue(gzipErr.Contains("decompress", StringComparison.OrdinalIgnoreCase), $"Expected decompress error, got '{gzipErr}'");
+
+    // Wrong SchemaVersion rejection
+    var badVersion = original.Clone();
+    badVersion.SchemaVersion = 99;
+    string badVersionEncoded = LoadoutCodec.Encode(badVersion);
+    AssertEqual(false, LoadoutCodec.TryDecode(badVersionEncoded, out _, out string versionErr));
+    AssertTrue(versionErr.Contains("schema version", StringComparison.OrdinalIgnoreCase), $"Expected schema version error, got '{versionErr}'");
+});
+
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

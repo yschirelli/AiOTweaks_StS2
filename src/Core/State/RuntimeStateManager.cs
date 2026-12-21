@@ -11,64 +11,136 @@ namespace AIOTweaks.Core.State;
 public static class RuntimeStateManager
 {
     private static readonly object LockObject = new();
+    private static bool _freeMapNavigationEnabled = false;
+    private static int _currentEndlessLoopCount = 0;
+
+    public static event Action? OnStateChanged;
+
+    private static void NotifyStateChanged()
+    {
+        OnStateChanged?.Invoke();
+    }
 
     public static bool GodModeEnabled
     {
         get => ConfigManager.Current.CombatSandbox.GodMode;
-        set => ConfigManager.Current.CombatSandbox.GodMode = value;
+        set
+        {
+            if (ConfigManager.Current.CombatSandbox.GodMode == value) return;
+            ConfigManager.Current.CombatSandbox.GodMode = value;
+            NotifyStateChanged();
+        }
     }
 
     public static bool InfiniteEnergyEnabled
     {
         get => ConfigManager.Current.CombatSandbox.InfiniteEnergy;
-        set => ConfigManager.Current.CombatSandbox.InfiniteEnergy = value;
+        set
+        {
+            if (ConfigManager.Current.CombatSandbox.InfiniteEnergy == value) return;
+            ConfigManager.Current.CombatSandbox.InfiniteEnergy = value;
+            NotifyStateChanged();
+        }
     }
 
     public static bool OneHitKillEnabled
     {
         get => ConfigManager.Current.CombatSandbox.OneHitKill;
-        set => ConfigManager.Current.CombatSandbox.OneHitKill = value;
+        set
+        {
+            if (ConfigManager.Current.CombatSandbox.OneHitKill == value) return;
+            ConfigManager.Current.CombatSandbox.OneHitKill = value;
+            NotifyStateChanged();
+        }
     }
 
     public static bool InfinitePotionsEnabled
     {
         get => ConfigManager.Current.CombatSandbox.InfinitePotions;
-        set => ConfigManager.Current.CombatSandbox.InfinitePotions = value;
+        set
+        {
+            if (ConfigManager.Current.CombatSandbox.InfinitePotions == value) return;
+            ConfigManager.Current.CombatSandbox.InfinitePotions = value;
+            NotifyStateChanged();
+        }
     }
 
     public static bool NoCardExhaustEnabled
     {
         get => ConfigManager.Current.CombatSandbox.NoCardExhaust;
-        set => ConfigManager.Current.CombatSandbox.NoCardExhaust = value;
+        set
+        {
+            if (ConfigManager.Current.CombatSandbox.NoCardExhaust == value) return;
+            ConfigManager.Current.CombatSandbox.NoCardExhaust = value;
+            NotifyStateChanged();
+        }
     }
 
     public static bool InfiniteStarsEnabled
     {
         get => ConfigManager.Current.CombatSandbox.InfiniteStars;
-        set => ConfigManager.Current.CombatSandbox.InfiniteStars = value;
+        set
+        {
+            if (ConfigManager.Current.CombatSandbox.InfiniteStars == value) return;
+            ConfigManager.Current.CombatSandbox.InfiniteStars = value;
+            NotifyStateChanged();
+        }
     }
 
     public static bool KeepBlockEnabled
     {
         get => ConfigManager.Current.CombatSandbox.KeepBlockBetweenTurns;
-        set => ConfigManager.Current.CombatSandbox.KeepBlockBetweenTurns = value;
+        set
+        {
+            if (ConfigManager.Current.CombatSandbox.KeepBlockBetweenTurns == value) return;
+            ConfigManager.Current.CombatSandbox.KeepBlockBetweenTurns = value;
+            NotifyStateChanged();
+        }
     }
 
     public static bool NoEtherealExhaustEnabled
     {
         get => ConfigManager.Current.CombatSandbox.NoEtherealExhaust;
-        set => ConfigManager.Current.CombatSandbox.NoEtherealExhaust = value;
+        set
+        {
+            if (ConfigManager.Current.CombatSandbox.NoEtherealExhaust == value) return;
+            ConfigManager.Current.CombatSandbox.NoEtherealExhaust = value;
+            NotifyStateChanged();
+        }
     }
 
     public static bool NoCardAfflictionsEnabled
     {
         get => ConfigManager.Current.CombatSandbox.NoCardAfflictions;
-        set => ConfigManager.Current.CombatSandbox.NoCardAfflictions = value;
+        set
+        {
+            if (ConfigManager.Current.CombatSandbox.NoCardAfflictions == value) return;
+            ConfigManager.Current.CombatSandbox.NoCardAfflictions = value;
+            NotifyStateChanged();
+        }
     }
 
-    public static bool FreeMapNavigationEnabled { get; set; } = false;
+    public static bool FreeMapNavigationEnabled
+    {
+        get => _freeMapNavigationEnabled;
+        set
+        {
+            if (_freeMapNavigationEnabled == value) return;
+            _freeMapNavigationEnabled = value;
+            NotifyStateChanged();
+        }
+    }
 
-    public static int CurrentEndlessLoopCount { get; set; } = 0;
+    public static int CurrentEndlessLoopCount
+    {
+        get => _currentEndlessLoopCount;
+        set
+        {
+            if (_currentEndlessLoopCount == value) return;
+            _currentEndlessLoopCount = value;
+            NotifyStateChanged();
+        }
+    }
 
     public static string? ForcedNextEventId { get; set; } = null;
     public static int? ForcedGoldDropAmount { get; set; } = null;
@@ -79,9 +151,11 @@ public static class RuntimeStateManager
         float clamped = Math.Clamp(scale, 0.5f, 4.0f);
         bool isDefault = Math.Abs(clamped - 1.0f) <= 0.001f;
         float normalized = isDefault ? 1.0f : clamped;
+        float previous = 1.0f;
 
         if (ConfigManager.Current?.PreRunTweaks != null)
         {
+            previous = ConfigManager.Current.PreRunTweaks.GameSpeedMultiplier;
             ConfigManager.Current.PreRunTweaks.GameSpeedMultiplier = normalized;
         }
 
@@ -93,6 +167,11 @@ public static class RuntimeStateManager
         catch (Exception ex)
         {
             ModLogger.Debug($"SetGameSpeed notice: {ex.Message}");
+        }
+
+        if (Math.Abs(previous - normalized) > 0.001f)
+        {
+            NotifyStateChanged();
         }
 
         ModLogger.Info($"RuntimeStateManager: Game speed set to {normalized:F2}x (Engine.TimeScale={(isDefault ? 1.0 : normalized):F2}).");
@@ -148,21 +227,27 @@ public static class RuntimeStateManager
     {
         ModLogger.Verbose("RuntimeStateManager", "ResetSessionState: Resetting all active cheats, overrides, and queues...");
         bool sandboxChanged;
+        bool anyStateChanged;
         lock (LockObject)
         {
-            sandboxChanged = GodModeEnabled || InfiniteEnergyEnabled || OneHitKillEnabled || InfinitePotionsEnabled || NoCardExhaustEnabled
-                || InfiniteStarsEnabled || KeepBlockEnabled || NoEtherealExhaustEnabled || NoCardAfflictionsEnabled;
-            GodModeEnabled = false;
-            InfiniteEnergyEnabled = false;
-            OneHitKillEnabled = false;
-            InfinitePotionsEnabled = false;
-            NoCardExhaustEnabled = false;
-            InfiniteStarsEnabled = false;
-            KeepBlockEnabled = false;
-            NoEtherealExhaustEnabled = false;
-            NoCardAfflictionsEnabled = false;
-            FreeMapNavigationEnabled = false;
-            CurrentEndlessLoopCount = AIOTweaks.Hooks.RunTweaksSaveManager.ActiveSnapshot?.EndlessLoopCount ?? 0;
+            var sandbox = ConfigManager.Current.CombatSandbox;
+            sandboxChanged = sandbox.GodMode || sandbox.InfiniteEnergy || sandbox.OneHitKill || sandbox.InfinitePotions || sandbox.NoCardExhaust
+                || sandbox.InfiniteStars || sandbox.KeepBlockBetweenTurns || sandbox.NoEtherealExhaust || sandbox.NoCardAfflictions;
+
+            int targetEndlessLoop = AIOTweaks.Hooks.RunTweaksSaveManager.ActiveSnapshot?.EndlessLoopCount ?? 0;
+            anyStateChanged = sandboxChanged || _freeMapNavigationEnabled || _currentEndlessLoopCount != targetEndlessLoop;
+
+            sandbox.GodMode = false;
+            sandbox.InfiniteEnergy = false;
+            sandbox.OneHitKill = false;
+            sandbox.InfinitePotions = false;
+            sandbox.NoCardExhaust = false;
+            sandbox.InfiniteStars = false;
+            sandbox.KeepBlockBetweenTurns = false;
+            sandbox.NoEtherealExhaust = false;
+            sandbox.NoCardAfflictions = false;
+            _freeMapNavigationEnabled = false;
+            _currentEndlessLoopCount = targetEndlessLoop;
 
             ForcedNextEventId = null;
             ForcedGoldDropAmount = null;
@@ -178,6 +263,11 @@ public static class RuntimeStateManager
         if (sandboxChanged)
         {
             ConfigManager.SaveConfig();
+        }
+
+        if (anyStateChanged)
+        {
+            NotifyStateChanged();
         }
 
         ModLogger.Debug("RuntimeStateManager: Clean session reset executed. All cheats and overrides cleared.");

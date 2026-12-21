@@ -52,7 +52,9 @@ public partial class DebugConsole : CanvasLayer
                            "    bonusdraw <0-10>, setdraw <count|clear>, orbslot <amt>, orb <orbId> [count], evoke [count|all] [keep|count], summon <amt>\n" +
                            "  [Cards & Deck]\n" +
                            "    card <id> [true/false], handcard <id>, rmcard <id>, upcard <id> [+/-levels], upgradeall, removecurses\n" +
-                           "    exhaust <id>, enchant <cardId> <enchId> [amt], disenchant <id>, attr <cardId> <kw> [add|remove|toggle]\n" +
+                           "    exhaust <id>, movecard <id> <hand|draw|discard|exhaust>, enchant <cardId> <enchId> [amt], disenchant <id>, attr <cardId> <kw> [add|remove|toggle]\n" +
+                           "  [Loadouts]\n" +
+                           "    loadout <list|save <name>|load <name> [replace|append]|delete <name>|export <name>|import <code> [replace|append]>\n" +
                            "  [Relics, Potions & Statuses]\n" +
                            "    relic <id>, rmrelic <id>, potion <id> [slot], rmpotion <id|slot>, clearpotions, potionslots <1-10>\n" +
                            "    status <powerId> <amt> [player|enemyIdx|all] (power), rmstatus <powerId> [player|enemyIdx|all], clearstatus [player|enemyIdx|all]\n" +
@@ -219,6 +221,41 @@ public partial class DebugConsole : CanvasLayer
                     CardDirector.ExhaustCardFromDeck(parts[1]);
                 else
                     LogError("Usage: exhaustcard <card_id>", ErrorType.Syntax);
+                break;
+
+            case "movecard":
+                if (parts.Length > 2)
+                {
+                    string pileArg = parts[^1].ToLowerInvariant();
+                    string cardIdArg = string.Join(" ", parts.Skip(1).Take(parts.Length - 2));
+                    MegaCrit.Sts2.Core.Entities.Cards.PileType? destPile = pileArg switch
+                    {
+                        "hand" => MegaCrit.Sts2.Core.Entities.Cards.PileType.Hand,
+                        "draw" => MegaCrit.Sts2.Core.Entities.Cards.PileType.Draw,
+                        "discard" => MegaCrit.Sts2.Core.Entities.Cards.PileType.Discard,
+                        "exhaust" => MegaCrit.Sts2.Core.Entities.Cards.PileType.Exhaust,
+                        _ => null
+                    };
+
+                    if (destPile == null)
+                    {
+                        LogError($"Invalid destination pile '{parts[^1]}'. Expected: hand, draw, discard, exhaust.", ErrorType.Validation);
+                        break;
+                    }
+
+                    if (CardDirector.MoveCardToPile(cardIdArg, destPile.Value))
+                        LogToConsole($"[color=green]Moved '{cardIdArg}' to {destPile.Value}.[/color]");
+                    else
+                        LogError($"Failed to move '{cardIdArg}' to {destPile.Value} (check combat state and card ID).", ErrorType.NotFound);
+                }
+                else
+                {
+                    LogError("Usage: movecard <cardId> <hand|draw|discard|exhaust>", ErrorType.Syntax);
+                }
+                break;
+
+            case "loadout":
+                ExecuteLoadoutCommand(parts);
                 break;
 
             case "enchantcard":
@@ -1091,6 +1128,185 @@ public partial class DebugConsole : CanvasLayer
             default:
                 GameHelper.ExecuteConsoleCommand(trimmed);
                 LogColored($"Dispatched '{trimmed}' to engine command processor.", "gray");
+                break;
+        }
+    }
+
+    private void ExecuteLoadoutCommand(string[] parts)
+    {
+        const string usage = "Usage: loadout <list|save <name>|load <name> [replace|append]|delete <name>|export <name>|import <code> [replace|append]>";
+        if (parts.Length < 2)
+        {
+            LogError(usage, ErrorType.Syntax);
+            return;
+        }
+
+        string sub = parts[1].ToLowerInvariant();
+        string loadoutsPath = ConfigManager.GetLoadoutsFilePath();
+
+        switch (sub)
+        {
+            case "list":
+                {
+                    var names = LoadoutStore.List(loadoutsPath, ModLogger.Error);
+                    if (names.Count == 0)
+                    {
+                        LogToConsole("[color=yellow]No saved build loadouts found.[/color]");
+                        break;
+                    }
+
+                    var lines = new List<string> { $"[color=cyan]Saved Loadouts ({names.Count}):[/color]" };
+                    foreach (var n in names)
+                    {
+                        var l = LoadoutStore.Get(loadoutsPath, n, ModLogger.Error);
+                        string summary = l != null ? LoadoutDirector.FormatLoadoutSummary(l) : "(unreadable)";
+                        lines.Add($"  • [color=white]{n}[/color] — {summary}");
+                    }
+                    LogToConsole(string.Join("\n", lines));
+                    break;
+                }
+
+            case "save":
+                {
+                    if (parts.Length < 3)
+                    {
+                        LogError("Usage: loadout save <name>", ErrorType.Syntax);
+                        break;
+                    }
+
+                    string name = string.Join(" ", parts.Skip(2)).Trim();
+                    var captured = LoadoutDirector.CaptureCurrentBuild(name);
+                    if (captured == null)
+                    {
+                        LogError("Cannot save loadout: no active run detected.", ErrorType.NotFound);
+                        break;
+                    }
+
+                    if (LoadoutStore.Save(loadoutsPath, name, captured, ModLogger.Error))
+                        LogToConsole($"[color=green]Saved loadout '{name}' ({LoadoutDirector.FormatLoadoutSummary(captured)}).[/color]");
+                    else
+                        LogError($"Failed to save loadout '{name}'. Check logs.", ErrorType.Validation);
+                    break;
+                }
+
+            case "load":
+                {
+                    if (parts.Length < 3)
+                    {
+                        LogError("Usage: loadout load <name> [replace|append]", ErrorType.Syntax);
+                        break;
+                    }
+
+                    bool replaceExisting = true;
+                    string name;
+                    string lastArg = parts[^1].ToLowerInvariant();
+                    if (parts.Length >= 4 && (lastArg == "replace" || lastArg == "append"))
+                    {
+                        replaceExisting = lastArg == "replace";
+                        name = string.Join(" ", parts.Skip(2).Take(parts.Length - 3)).Trim();
+                    }
+                    else
+                    {
+                        name = string.Join(" ", parts.Skip(2)).Trim();
+                    }
+
+                    var loadout = LoadoutStore.Get(loadoutsPath, name, ModLogger.Error);
+                    if (loadout == null)
+                    {
+                        LogError($"Loadout '{name}' not found.", ErrorType.NotFound);
+                        break;
+                    }
+
+                    if (GameHelper.GetActivePlayer() == null)
+                    {
+                        LogError("Cannot apply loadout: no active run detected.", ErrorType.NotFound);
+                        break;
+                    }
+
+                    LoadoutDirector.ApplyLoadout(loadout, new LoadoutApplyOptions { ReplaceExisting = replaceExisting });
+                    LogToConsole($"[color=green]Applying loadout '{loadout.Name}' ({(replaceExisting ? "replace" : "append")}) — {LoadoutDirector.FormatLoadoutSummary(loadout)}.[/color]");
+                    break;
+                }
+
+            case "delete":
+            case "rm":
+                {
+                    if (parts.Length < 3)
+                    {
+                        LogError("Usage: loadout delete <name>", ErrorType.Syntax);
+                        break;
+                    }
+
+                    string name = string.Join(" ", parts.Skip(2)).Trim();
+                    if (LoadoutStore.Delete(loadoutsPath, name, ModLogger.Error))
+                        LogToConsole($"[color=green]Deleted loadout '{name}'.[/color]");
+                    else
+                        LogError($"Loadout '{name}' not found or could not be deleted.", ErrorType.NotFound);
+                    break;
+                }
+
+            case "export":
+                {
+                    if (parts.Length < 3)
+                    {
+                        LogError("Usage: loadout export <name>", ErrorType.Syntax);
+                        break;
+                    }
+
+                    string name = string.Join(" ", parts.Skip(2)).Trim();
+                    var loadout = LoadoutStore.Get(loadoutsPath, name, ModLogger.Error);
+                    if (loadout == null)
+                    {
+                        LogError($"Loadout '{name}' not found.", ErrorType.NotFound);
+                        break;
+                    }
+
+                    string code = LoadoutCodec.Encode(loadout);
+                    DisplayServer.ClipboardSet(code);
+                    LogToConsole($"[color=green]Exported '{loadout.Name}' ({code.Length} chars) and copied to clipboard.[/color]");
+                    break;
+                }
+
+            case "import":
+                {
+                    if (parts.Length < 3)
+                    {
+                        LogError("Usage: loadout import <code> [replace|append]", ErrorType.Syntax);
+                        break;
+                    }
+
+                    bool replaceExisting = true;
+                    if (parts.Length >= 4)
+                    {
+                        string mode = parts[^1].ToLowerInvariant();
+                        if (mode == "replace") replaceExisting = true;
+                        else if (mode == "append") replaceExisting = false;
+                        else
+                        {
+                            LogError("Usage: loadout import <code> [replace|append]", ErrorType.Syntax);
+                            break;
+                        }
+                    }
+
+                    if (!LoadoutCodec.TryDecode(parts[2], out var decoded, out string err) || decoded == null)
+                    {
+                        LogError($"Invalid loadout code: {err}", ErrorType.Validation);
+                        break;
+                    }
+
+                    if (GameHelper.GetActivePlayer() == null)
+                    {
+                        LogError("Cannot apply imported loadout: no active run detected.", ErrorType.NotFound);
+                        break;
+                    }
+
+                    LoadoutDirector.ApplyLoadout(decoded, new LoadoutApplyOptions { ReplaceExisting = replaceExisting });
+                    LogToConsole($"[color=green]Importing '{decoded.Name}' ({(replaceExisting ? "replace" : "append")}) — {LoadoutDirector.FormatLoadoutSummary(decoded)}.[/color]");
+                    break;
+                }
+
+            default:
+                LogError(usage, ErrorType.Syntax);
                 break;
         }
     }

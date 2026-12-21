@@ -102,6 +102,8 @@ public partial class ModSettingsDialog : CanvasLayer
 
         rootVbox.AddChild(CreateSectionCard("Gold & Vitals", vitalsBox, new Color(0.4f, 0.95f, 0.65f)));
 
+        rootVbox.AddChild(CreateSectionCard("Build Loadouts", BuildLoadoutsSection(scroll), new Color(0.45f, 0.80f, 1.0f)));
+
         var eventCardBox = new VBoxContainer();
         eventCardBox.AddThemeConstantOverride("separation", 10);
 
@@ -321,6 +323,662 @@ public partial class ModSettingsDialog : CanvasLayer
         rootVbox.AddChild(CreateSectionCard("Encounters & Bosses", BuildEncounterSpawnerSection(), new Color(1f, 0.5f, 0.4f)));
 
         return scroll;
+    }
+
+    private OptionButton? _loadoutOptionButton;
+    private LineEdit? _loadoutNameInput;
+    private Button? _loadLoadoutBtn;
+    private Button? _copyLoadoutCodeBtn;
+    private Button? _deleteLoadoutBtn;
+    private Label? _loadoutStatusLabel;
+
+    private Control BuildLoadoutsSection(Node ownerNode)
+    {
+        var box = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", 8);
+
+        var savedRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        savedRow.AddThemeConstantOverride("separation", 8);
+        savedRow.AddChild(new Label { Text = "Saved loadout:", CustomMinimumSize = new Vector2(120, 0) });
+
+        _loadoutOptionButton = new OptionButton
+        {
+            CustomMinimumSize = new Vector2(200, 30),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            TooltipText = "Select a saved build loadout"
+        };
+        savedRow.AddChild(_loadoutOptionButton);
+
+        _loadLoadoutBtn = new Button
+        {
+            Text = "Load",
+            Icon = ModIcons.Get("load", new Color(0.40f, 0.88f, 1f)),
+            CustomMinimumSize = new Vector2(92, 30),
+            TooltipText = "Apply the selected loadout to your active run"
+        };
+        _loadLoadoutBtn.Pressed += () =>
+        {
+            string selected = GetSelectedLoadoutName();
+            if (string.IsNullOrEmpty(selected)) return;
+            var loadout = LoadoutStore.Get(ConfigManager.GetLoadoutsFilePath(), selected, ModLogger.Error);
+            if (loadout == null)
+            {
+                SetLoadoutStatus($"Could not load '{selected}'.", new Color(1f, 0.45f, 0.45f));
+                return;
+            }
+            ShowLoadLoadoutModal(loadout);
+        };
+        savedRow.AddChild(_loadLoadoutBtn);
+
+        _copyLoadoutCodeBtn = new Button
+        {
+            Text = "Copy Code",
+            Icon = ModIcons.Get("copy", new Color(0.55f, 0.85f, 1f)),
+            CustomMinimumSize = new Vector2(118, 30),
+            TooltipText = "Encode this loadout and copy its shareable AIOT1 code to the clipboard"
+        };
+        _copyLoadoutCodeBtn.Pressed += () =>
+        {
+            string selected = GetSelectedLoadoutName();
+            if (string.IsNullOrEmpty(selected)) return;
+            var loadout = LoadoutStore.Get(ConfigManager.GetLoadoutsFilePath(), selected, ModLogger.Error);
+            if (loadout == null)
+            {
+                SetLoadoutStatus($"Could not load '{selected}'.", new Color(1f, 0.45f, 0.45f));
+                return;
+            }
+            try
+            {
+                string code = LoadoutCodec.Encode(loadout);
+                DisplayServer.ClipboardSet(code);
+                SetLoadoutStatus($"Copied code for '{selected}' ({code.Length} chars).", new Color(0.45f, 0.95f, 0.65f));
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Error($"Failed to encode loadout '{selected}'", ex);
+                SetLoadoutStatus($"Failed to encode '{selected}'.", new Color(1f, 0.45f, 0.45f));
+            }
+        };
+        savedRow.AddChild(_copyLoadoutCodeBtn);
+
+        _deleteLoadoutBtn = new Button
+        {
+            Text = "Delete",
+            Icon = ModIcons.Get("delete", new Color(1f, 0.45f, 0.45f)),
+            CustomMinimumSize = new Vector2(92, 30),
+            TooltipText = "Delete the currently selected build loadout"
+        };
+        _deleteLoadoutBtn.Pressed += () =>
+        {
+            string selected = GetSelectedLoadoutName();
+            if (string.IsNullOrEmpty(selected)) return;
+            ShowConfirmModal(
+                "Delete Loadout",
+                $"Permanently delete loadout '{selected}'?",
+                () =>
+                {
+                    if (LoadoutStore.Delete(ConfigManager.GetLoadoutsFilePath(), selected, ModLogger.Error))
+                    {
+                        RefreshLoadoutsDropdown();
+                        SetLoadoutStatus($"Deleted loadout '{selected}'.", new Color(1f, 0.80f, 0.35f));
+                    }
+                    else
+                    {
+                        SetLoadoutStatus($"Failed to delete '{selected}'.", new Color(1f, 0.45f, 0.45f));
+                    }
+                },
+                confirmText: "Delete",
+                isDestructive: true);
+        };
+        savedRow.AddChild(_deleteLoadoutBtn);
+        box.AddChild(savedRow);
+
+        var saveRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        saveRow.AddThemeConstantOverride("separation", 8);
+        saveRow.AddChild(new Label { Text = "Save build as:", CustomMinimumSize = new Vector2(120, 0) });
+
+        _loadoutNameInput = new LineEdit
+        {
+            PlaceholderText = "Loadout name...",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            ClearButtonEnabled = true
+        };
+        saveRow.AddChild(_loadoutNameInput);
+
+        var saveBtn = new Button
+        {
+            Text = "Save",
+            Icon = ModIcons.Get("save", new Color(0.45f, 0.95f, 0.65f)),
+            CustomMinimumSize = new Vector2(92, 30),
+            TooltipText = "Save your current active run's deck, relics, potions, gold, and vitals"
+        };
+        saveBtn.Pressed += () =>
+        {
+            string name = _loadoutNameInput?.Text?.Trim() ?? "";
+            if (string.IsNullOrEmpty(name))
+            {
+                SetLoadoutStatus("Enter a loadout name first.", new Color(1f, 0.65f, 0.35f));
+                return;
+            }
+
+            var captured = LoadoutDirector.CaptureCurrentBuild(name);
+            if (captured == null)
+            {
+                SetLoadoutStatus("Start an active run before saving a loadout.", new Color(1f, 0.45f, 0.45f));
+                return;
+            }
+
+            void CommitSave()
+            {
+                if (LoadoutStore.Save(ConfigManager.GetLoadoutsFilePath(), name, captured, ModLogger.Error))
+                {
+                    RefreshLoadoutsDropdown(name);
+                    if (_loadoutNameInput != null && GodotObject.IsInstanceValid(_loadoutNameInput))
+                    {
+                        _loadoutNameInput.Text = "";
+                    }
+                    SetLoadoutStatus($"Saved '{name}' ({LoadoutDirector.FormatLoadoutSummary(captured)}).", new Color(0.45f, 0.95f, 0.65f));
+                }
+                else
+                {
+                    SetLoadoutStatus($"Failed to save '{name}'. Check logs.", new Color(1f, 0.45f, 0.45f));
+                }
+            }
+
+            if (LoadoutStore.Exists(ConfigManager.GetLoadoutsFilePath(), name, ModLogger.Error))
+            {
+                ShowConfirmModal(
+                    "Overwrite Loadout",
+                    $"A loadout named '{name}' already exists. Overwrite it with your current build?",
+                    CommitSave,
+                    confirmText: "Overwrite",
+                    isDestructive: true);
+            }
+            else
+            {
+                CommitSave();
+            }
+        };
+        saveRow.AddChild(saveBtn);
+
+        var importBtn = new Button
+        {
+            Text = "Import Code",
+            Icon = ModIcons.Get("add", new Color(0.55f, 0.85f, 1f)),
+            CustomMinimumSize = new Vector2(126, 30),
+            TooltipText = "Paste an AIOT1 share code to preview, apply, or save"
+        };
+        importBtn.Pressed += ShowImportLoadoutModal;
+        saveRow.AddChild(importBtn);
+        box.AddChild(saveRow);
+
+        _loadoutStatusLabel = new Label
+        {
+            Text = "",
+            ClipText = true,
+            Modulate = new Color(0.75f, 0.82f, 0.92f)
+        };
+        box.AddChild(_loadoutStatusLabel);
+
+        LoadoutDirector.OnLoadoutApplied -= OnLoadoutAppliedRefresh;
+        LoadoutDirector.OnLoadoutApplied += OnLoadoutAppliedRefresh;
+        ownerNode.TreeExiting += () => LoadoutDirector.OnLoadoutApplied -= OnLoadoutAppliedRefresh;
+
+        RefreshLoadoutsDropdown();
+        return box;
+    }
+
+    private void OnLoadoutAppliedRefresh()
+    {
+        if (!GodotObject.IsInstanceValid(this)) return;
+        Callable.From(() =>
+        {
+            if (!_isUiBuilt || !GodotObject.IsInstanceValid(this)) return;
+            var player = GameHelper.GetActivePlayer();
+            if (player != null)
+            {
+                if (_goldAmountSpin != null && GodotObject.IsInstanceValid(_goldAmountSpin))
+                    _goldAmountSpin.SetValueNoSignal(Math.Max(0, player.Gold));
+                if (player.Creature != null)
+                {
+                    if (_maxHpAmountSpin != null && GodotObject.IsInstanceValid(_maxHpAmountSpin))
+                        _maxHpAmountSpin.SetValueNoSignal(player.Creature.MaxHp);
+                    if (_currentHpAmountSpin != null && GodotObject.IsInstanceValid(_currentHpAmountSpin))
+                        _currentHpAmountSpin.SetValueNoSignal(player.Creature.CurrentHp);
+                }
+                if (_playerPotionSlotSpin != null && GodotObject.IsInstanceValid(_playerPotionSlotSpin))
+                    _playerPotionSlotSpin.SetValueNoSignal(PotionDirector.GetMaxPotionSlots());
+            }
+
+            try { RefreshRealTimeRelicTabs(); } catch { }
+            try { RefreshRealTimeCardTabs(); } catch { }
+            try { RefreshRealTimePotionTabs(); } catch { }
+        }).CallDeferred();
+    }
+
+    private void SetLoadoutStatus(string text, Color color)
+    {
+        if (_loadoutStatusLabel != null && GodotObject.IsInstanceValid(_loadoutStatusLabel))
+        {
+            _loadoutStatusLabel.Text = text;
+            _loadoutStatusLabel.Modulate = color;
+        }
+    }
+
+    private string GetSelectedLoadoutName()
+    {
+        if (_loadoutOptionButton == null || !GodotObject.IsInstanceValid(_loadoutOptionButton)) return "";
+        int idx = _loadoutOptionButton.Selected;
+        if (idx < 0 || idx >= _loadoutOptionButton.ItemCount) return "";
+        string? meta = _loadoutOptionButton.GetItemMetadata(idx).AsString();
+        return meta ?? "";
+    }
+
+    private void RefreshLoadoutsDropdown(string? selectName = null)
+    {
+        if (_loadoutOptionButton == null || !GodotObject.IsInstanceValid(_loadoutOptionButton)) return;
+
+        string prevSelection = string.IsNullOrWhiteSpace(selectName) ? GetSelectedLoadoutName() : selectName.Trim();
+        _loadoutOptionButton.Clear();
+
+        var names = LoadoutStore.List(ConfigManager.GetLoadoutsFilePath(), ModLogger.Error);
+        if (names.Count == 0)
+        {
+            _loadoutOptionButton.AddItem("(No saved loadouts)", 0);
+            _loadoutOptionButton.SetItemMetadata(0, "");
+            _loadoutOptionButton.Select(0);
+            _loadoutOptionButton.Disabled = true;
+            if (_loadLoadoutBtn != null) _loadLoadoutBtn.Disabled = true;
+            if (_copyLoadoutCodeBtn != null) _copyLoadoutCodeBtn.Disabled = true;
+            if (_deleteLoadoutBtn != null) _deleteLoadoutBtn.Disabled = true;
+            return;
+        }
+
+        _loadoutOptionButton.Disabled = false;
+        if (_loadLoadoutBtn != null) _loadLoadoutBtn.Disabled = false;
+        if (_copyLoadoutCodeBtn != null) _copyLoadoutCodeBtn.Disabled = false;
+        if (_deleteLoadoutBtn != null) _deleteLoadoutBtn.Disabled = false;
+
+        int selectedIdx = 0;
+        for (int i = 0; i < names.Count; i++)
+        {
+            _loadoutOptionButton.AddItem(names[i], i);
+            _loadoutOptionButton.SetItemMetadata(i, names[i]);
+            if (!string.IsNullOrEmpty(prevSelection) && names[i].Equals(prevSelection, StringComparison.OrdinalIgnoreCase))
+            {
+                selectedIdx = i;
+            }
+        }
+        _loadoutOptionButton.Select(selectedIdx);
+    }
+
+    private Control OpenCustomFooterModal(
+        string title,
+        Color accentColor,
+        Vector2 panelSize,
+        Control bodyContent,
+        IReadOnlyList<(string Text, Color Bg, Color Hover, Color Border, Action OnClick, Button?[]? Capture)> buttons,
+        Texture2D? headerIcon = null)
+    {
+        CloseActiveModal();
+
+        var overlay = new ColorRect
+        {
+            Name = "ModalOverlay",
+            Color = new Color(0f, 0f, 0f, 0.58f),
+            Theme = _dialogPanel?.Theme ?? CreateModTheme(),
+            MouseFilter = Control.MouseFilterEnum.Stop
+        };
+        overlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        overlay.GuiInput += @event =>
+        {
+            if (@event is InputEventMouseButton mouse && mouse.Pressed && mouse.ButtonIndex == MouseButton.Left)
+            {
+                CloseActiveModal();
+            }
+        };
+
+        var center = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Pass };
+        center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        overlay.AddChild(center);
+
+        var panel = new PanelContainer
+        {
+            CustomMinimumSize = panelSize,
+            MouseFilter = Control.MouseFilterEnum.Stop
+        };
+        panel.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+        {
+            BgColor = new Color(0.06f, 0.07f, 0.11f, 0.98f),
+            BorderColor = new Color(accentColor.R, accentColor.G, accentColor.B, 0.85f),
+            BorderWidthLeft = 1,
+            BorderWidthRight = 1,
+            BorderWidthTop = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 8,
+            CornerRadiusTopRight = 8,
+            CornerRadiusBottomLeft = 8,
+            CornerRadiusBottomRight = 8,
+            ContentMarginLeft = 14,
+            ContentMarginRight = 14,
+            ContentMarginTop = 12,
+            ContentMarginBottom = 12,
+            ShadowColor = new Color(0f, 0f, 0f, 0.75f),
+            ShadowSize = 14
+        });
+        center.AddChild(panel);
+
+        var rootVbox = new VBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        rootVbox.AddThemeConstantOverride("separation", 10);
+        panel.AddChild(rootVbox);
+
+        var header = new HBoxContainer();
+        header.AddThemeConstantOverride("separation", 8);
+        if (headerIcon != null)
+        {
+            header.AddChild(new TextureRect
+            {
+                Texture = headerIcon,
+                CustomMinimumSize = new Vector2(20, 20),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+            });
+        }
+        header.AddChild(new Label
+        {
+            Text = title,
+            Modulate = accentColor,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        });
+        var closeBtn = new Button
+        {
+            Text = " X ",
+            CustomMinimumSize = new Vector2(28, 24),
+            TooltipText = "Close (Esc)"
+        };
+        closeBtn.Pressed += CloseActiveModal;
+        header.AddChild(closeBtn);
+        rootVbox.AddChild(header);
+        rootVbox.AddChild(new HSeparator());
+
+        bodyContent.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        bodyContent.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        rootVbox.AddChild(bodyContent);
+        rootVbox.AddChild(new HSeparator());
+
+        var footer = new HBoxContainer();
+        footer.AddThemeConstantOverride("separation", 8);
+        footer.AddSpacer(false);
+
+        static StyleBoxFlat MakeBtnBox(Color bg, Color border) => new()
+        {
+            BgColor = bg,
+            BorderColor = border,
+            BorderWidthLeft = 1,
+            BorderWidthRight = 1,
+            BorderWidthTop = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 4,
+            CornerRadiusTopRight = 4,
+            CornerRadiusBottomLeft = 4,
+            CornerRadiusBottomRight = 4,
+            ContentMarginLeft = 12,
+            ContentMarginRight = 12,
+            ContentMarginTop = 5,
+            ContentMarginBottom = 5
+        };
+
+        var cancelBtn = new Button { Text = " Cancel ", CustomMinimumSize = new Vector2(84, 30) };
+        cancelBtn.Pressed += CloseActiveModal;
+        footer.AddChild(cancelBtn);
+
+        foreach (var spec in buttons)
+        {
+            var btn = new Button
+            {
+                Text = $" {spec.Text} ",
+                CustomMinimumSize = new Vector2(118, 30)
+            };
+            btn.AddThemeStyleboxOverride("normal", MakeBtnBox(spec.Bg, spec.Border));
+            btn.AddThemeStyleboxOverride("hover", MakeBtnBox(spec.Hover, Colors.White));
+            btn.AddThemeStyleboxOverride("pressed", MakeBtnBox(spec.Bg.Darkened(0.2f), spec.Border));
+            btn.Pressed += spec.OnClick;
+            if (spec.Capture != null && spec.Capture.Length > 0)
+            {
+                spec.Capture[0] = btn;
+            }
+            footer.AddChild(btn);
+        }
+
+        rootVbox.AddChild(footer);
+        AddChild(overlay);
+        _activeModalOverlay = overlay;
+
+        if (Engine.TimeScale > 0.05)
+        {
+            panel.Modulate = new Color(1f, 1f, 1f, 0f);
+            var tween = panel.CreateTween();
+            tween.SetSpeedScale(1f / Math.Clamp((float)Engine.TimeScale, 0.1f, 10f));
+            tween.TweenProperty(panel, "modulate:a", 1f, 0.10f)
+                .SetTrans(Tween.TransitionType.Quad)
+                .SetEase(Tween.EaseType.Out);
+        }
+
+        return overlay;
+    }
+
+    private static (Control Container, CheckBox DeckCheck, CheckBox RelicsCheck, CheckBox PotionsCheck, CheckBox VitalsCheck) BuildLoadoutApplyCheckboxes()
+    {
+        var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", 20);
+        grid.AddThemeConstantOverride("v_separation", 6);
+
+        var deckCheck = new CheckBox { Text = "Deck", ButtonPressed = true };
+        var relicsCheck = new CheckBox { Text = "Relics", ButtonPressed = true };
+        var potionsCheck = new CheckBox { Text = "Potions", ButtonPressed = true };
+        var vitalsCheck = new CheckBox { Text = "Vitals & Gold", ButtonPressed = true };
+
+        grid.AddChild(deckCheck);
+        grid.AddChild(relicsCheck);
+        grid.AddChild(potionsCheck);
+        grid.AddChild(vitalsCheck);
+        return (grid, deckCheck, relicsCheck, potionsCheck, vitalsCheck);
+    }
+
+    private void ShowLoadLoadoutModal(BuildLoadout loadout)
+    {
+        var body = new VBoxContainer();
+        body.AddThemeConstantOverride("separation", 10);
+
+        body.AddChild(new Label
+        {
+            Text = LoadoutDirector.FormatLoadoutSummary(loadout),
+            Modulate = new Color(0.75f, 0.90f, 1.0f),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        });
+
+        var (checksGrid, deckCheck, relicsCheck, potionsCheck, vitalsCheck) = BuildLoadoutApplyCheckboxes();
+        body.AddChild(checksGrid);
+
+        void ApplyWith(bool replaceExisting)
+        {
+            if (GameHelper.GetActivePlayer() == null)
+            {
+                SetLoadoutStatus("Start an active run before applying a loadout.", new Color(1f, 0.45f, 0.45f));
+                CloseActiveModal();
+                return;
+            }
+            var options = new LoadoutApplyOptions
+            {
+                ReplaceExisting = replaceExisting,
+                ApplyDeck = deckCheck.ButtonPressed,
+                ApplyRelics = relicsCheck.ButtonPressed,
+                ApplyPotions = potionsCheck.ButtonPressed,
+                ApplyVitalsAndGold = vitalsCheck.ButtonPressed
+            };
+            LoadoutDirector.ApplyLoadout(loadout, options);
+            SetLoadoutStatus($"Applying '{loadout.Name}' ({(replaceExisting ? "replace" : "append")})...", new Color(0.45f, 0.85f, 1f));
+            CloseActiveModal();
+        }
+
+        OpenCustomFooterModal(
+            $"Load Build: {loadout.Name}",
+            new Color(0.45f, 0.80f, 1.0f),
+            new Vector2(460, 225),
+            body,
+            new (string, Color, Color, Color, Action, Button?[]?)[]
+            {
+                ("Append to Build", new Color(0.14f, 0.24f, 0.34f, 0.98f), new Color(0.20f, 0.34f, 0.48f, 1f), new Color(0.45f, 0.80f, 1f, 0.9f), () => ApplyWith(false), null),
+                ("Replace Build", new Color(0.32f, 0.14f, 0.14f, 0.98f), new Color(0.46f, 0.19f, 0.19f, 1f), new Color(1f, 0.50f, 0.45f, 0.9f), () => ApplyWith(true), null)
+            },
+            headerIcon: ModIcons.Get("load", new Color(0.45f, 0.80f, 1.0f)));
+    }
+
+    private void ShowImportLoadoutModal()
+    {
+        var body = new VBoxContainer();
+        body.AddThemeConstantOverride("separation", 10);
+
+        body.AddChild(new Label
+        {
+            Text = "Paste a shareable AIOT1:... loadout code below:",
+            Modulate = new Color(0.85f, 0.90f, 0.98f)
+        });
+
+        var codeEdit = new TextEdit
+        {
+            PlaceholderText = "AIOT1:...",
+            WrapMode = TextEdit.LineWrappingMode.Boundary,
+            CustomMinimumSize = new Vector2(490, 96),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        body.AddChild(codeEdit);
+
+        var previewLabel = new Label
+        {
+            Text = "Waiting for loadout code...",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Modulate = new Color(0.65f, 0.72f, 0.82f)
+        };
+        body.AddChild(previewLabel);
+
+        var (checksGrid, deckCheck, relicsCheck, potionsCheck, vitalsCheck) = BuildLoadoutApplyCheckboxes();
+        body.AddChild(checksGrid);
+
+        BuildLoadout? decoded = null;
+        Button?[] replaceBtnRef = new Button?[1];
+        Button?[] appendBtnRef = new Button?[1];
+        Button?[] saveBtnRef = new Button?[1];
+
+        void UpdatePreview()
+        {
+            string raw = codeEdit.Text ?? "";
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                decoded = null;
+                previewLabel.Text = "Waiting for loadout code...";
+                previewLabel.Modulate = new Color(0.65f, 0.72f, 0.82f);
+            }
+            else if (LoadoutCodec.TryDecode(raw, out var parsed, out string err) && parsed != null)
+            {
+                decoded = parsed;
+                string namePrefix = string.IsNullOrWhiteSpace(parsed.Name) ? "" : $"{parsed.Name} — ";
+                previewLabel.Text = $"{namePrefix}{LoadoutDirector.FormatLoadoutSummary(parsed)}";
+                previewLabel.Modulate = new Color(0.45f, 0.95f, 0.65f);
+            }
+            else
+            {
+                decoded = null;
+                previewLabel.Text = err;
+                previewLabel.Modulate = new Color(1f, 0.45f, 0.45f);
+            }
+
+            bool valid = decoded != null;
+            if (replaceBtnRef[0] != null && GodotObject.IsInstanceValid(replaceBtnRef[0])) replaceBtnRef[0]!.Disabled = !valid;
+            if (appendBtnRef[0] != null && GodotObject.IsInstanceValid(appendBtnRef[0])) appendBtnRef[0]!.Disabled = !valid;
+            if (saveBtnRef[0] != null && GodotObject.IsInstanceValid(saveBtnRef[0])) saveBtnRef[0]!.Disabled = !valid;
+        }
+
+        codeEdit.TextChanged += UpdatePreview;
+
+        void ApplyDecoded(bool replaceExisting)
+        {
+            if (decoded == null) return;
+            if (GameHelper.GetActivePlayer() == null)
+            {
+                SetLoadoutStatus("Start an active run before applying a loadout.", new Color(1f, 0.45f, 0.45f));
+                CloseActiveModal();
+                return;
+            }
+            var options = new LoadoutApplyOptions
+            {
+                ReplaceExisting = replaceExisting,
+                ApplyDeck = deckCheck.ButtonPressed,
+                ApplyRelics = relicsCheck.ButtonPressed,
+                ApplyPotions = potionsCheck.ButtonPressed,
+                ApplyVitalsAndGold = vitalsCheck.ButtonPressed
+            };
+            LoadoutDirector.ApplyLoadout(decoded, options);
+            SetLoadoutStatus($"Applying '{decoded.Name}' ({(replaceExisting ? "replace" : "append")})...", new Color(0.45f, 0.85f, 1f));
+            CloseActiveModal();
+        }
+
+        void SaveDecoded()
+        {
+            if (decoded == null) return;
+            string saveName = string.IsNullOrWhiteSpace(decoded.Name) ? "Imported Loadout" : decoded.Name.Trim();
+            var toSave = decoded.Clone();
+            toSave.Name = saveName;
+
+            void DoSave()
+            {
+                if (LoadoutStore.Save(ConfigManager.GetLoadoutsFilePath(), saveName, toSave, ModLogger.Error))
+                {
+                    RefreshLoadoutsDropdown(saveName);
+                    SetLoadoutStatus($"Saved imported loadout '{saveName}'.", new Color(0.45f, 0.95f, 0.65f));
+                }
+                else
+                {
+                    SetLoadoutStatus($"Failed to save '{saveName}'. Check logs.", new Color(1f, 0.45f, 0.45f));
+                }
+            }
+
+            if (LoadoutStore.Exists(ConfigManager.GetLoadoutsFilePath(), saveName, ModLogger.Error))
+            {
+                ShowConfirmModal(
+                    "Overwrite Loadout",
+                    $"A loadout named '{saveName}' already exists. Overwrite it?",
+                    DoSave,
+                    confirmText: "Overwrite",
+                    isDestructive: true);
+            }
+            else
+            {
+                DoSave();
+                CloseActiveModal();
+            }
+        }
+
+        OpenCustomFooterModal(
+            "Import Loadout Code",
+            new Color(0.55f, 0.85f, 1f),
+            new Vector2(560, 320),
+            body,
+            new (string, Color, Color, Color, Action, Button?[]?)[]
+            {
+                ("Save to Loadouts", new Color(0.12f, 0.28f, 0.22f, 0.98f), new Color(0.17f, 0.40f, 0.30f, 1f), new Color(0.45f, 0.95f, 0.65f, 0.9f), SaveDecoded, saveBtnRef),
+                ("Append to Build", new Color(0.14f, 0.24f, 0.34f, 0.98f), new Color(0.20f, 0.34f, 0.48f, 1f), new Color(0.45f, 0.80f, 1f, 0.9f), () => ApplyDecoded(false), appendBtnRef),
+                ("Replace Build", new Color(0.32f, 0.14f, 0.14f, 0.98f), new Color(0.46f, 0.19f, 0.19f, 1f), new Color(1f, 0.50f, 0.45f, 0.9f), () => ApplyDecoded(true), replaceBtnRef)
+            },
+            headerIcon: ModIcons.Get("add", new Color(0.55f, 0.85f, 1f)));
+
+        UpdatePreview();
     }
 
     private Control BuildEncounterSpawnerSection()

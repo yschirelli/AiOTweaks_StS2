@@ -8,6 +8,8 @@ using AIOTweaks.Core.Logging;
 using AIOTweaks.Core.State;
 using AIOTweaks.Cheats;
 using AIOTweaks.Hooks;
+using MegaCrit.Sts2.Core.Entities.Relics;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 
@@ -16,6 +18,10 @@ namespace AIOTweaks.UI.Menu;
 public partial class ModSettingsDialog : CanvasLayer
 {
     private Button? _removeSelectedRelicsBtn;
+    private Button? _relicFavoritesFilterBtn;
+    private Action? _applyRelicCatalogFilter;
+    private readonly List<(string Id, string DisplayName, Button StarBtn)> _relicFavoriteButtons = new();
+    private readonly Dictionary<string, (RelicRarity? Rarity, string PoolId)> _relicCatalogMeta = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<MegaCrit.Sts2.Core.Models.RelicModel> _selectedEquippedRelics = new();
     private readonly List<MegaCrit.Sts2.Core.Models.RelicModel> _currentEquippedRelics = new();
     private readonly Dictionary<MegaCrit.Sts2.Core.Models.RelicModel, (CheckBox Check, StyleBoxFlat Style, Color DefaultBorder)> _equippedRelicWidgets = new();
@@ -75,7 +81,8 @@ public partial class ModSettingsDialog : CanvasLayer
             ids => RelicDirector.AddRelics(ids));
         root.AddChild(titleBox);
 
-        var searchRow = new HBoxContainer();
+        var searchRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        searchRow.AddThemeConstantOverride("separation", 6);
         var searchInput = new LineEdit
         {
             PlaceholderText = "Search relics...",
@@ -83,6 +90,73 @@ public partial class ModSettingsDialog : CanvasLayer
             ClearButtonEnabled = true
         };
         searchRow.AddChild(searchInput);
+
+        var allRelics = AIOTweaks.Core.GameHelper.GetAllRelicIds();
+        var (relicPools, relicToPool) = BuildRelicPoolLookup(allRelics);
+
+        var selectedPools = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        AddMultiSelectFilter(
+            searchRow,
+            "All Pools",
+            "Pools",
+            160,
+            relicPools.Select(p => (Value: p.Id, p.DisplayName)).ToList(),
+            selectedPools,
+            () => _applyRelicCatalogFilter?.Invoke());
+
+        var selectedRarities = new HashSet<RelicRarity>();
+        var relicRarities = new List<RelicRarity>
+        {
+            RelicRarity.Starter,
+            RelicRarity.Common,
+            RelicRarity.Uncommon,
+            RelicRarity.Rare,
+            RelicRarity.Shop,
+            RelicRarity.Event,
+            RelicRarity.Ancient
+        };
+        bool hasNoneRarity = false;
+        foreach (var r in allRelics)
+        {
+            try
+            {
+                var c = GameHelper.FindCanonicalRelicModel(r);
+                if (c != null && c.Rarity == RelicRarity.None)
+                {
+                    hasNoneRarity = true;
+                    break;
+                }
+            }
+            catch { }
+        }
+        if (hasNoneRarity)
+        {
+            relicRarities.Add(RelicRarity.None);
+        }
+
+        AddMultiSelectFilter(
+            searchRow,
+            "All Rarities",
+            "Rarities",
+            140,
+            relicRarities.Select(r => (Value: r, DisplayName: r.ToString())).ToList(),
+            selectedRarities,
+            () => _applyRelicCatalogFilter?.Invoke());
+
+        _relicFavoritesFilterBtn = new Button
+        {
+            Text = "★ Favorites",
+            ToggleMode = true,
+            TooltipText = "Show only favorited relics"
+        };
+        UpdateRelicFavFilterVisual(_relicFavoritesFilterBtn, false);
+        _relicFavoritesFilterBtn.Toggled += active =>
+        {
+            UpdateRelicFavFilterVisual(_relicFavoritesFilterBtn, active);
+            _applyRelicCatalogFilter?.Invoke();
+        };
+        searchRow.AddChild(_relicFavoritesFilterBtn);
+
         root.AddChild(searchRow);
         root.AddChild(new HSeparator());
 
@@ -103,8 +177,9 @@ public partial class ModSettingsDialog : CanvasLayer
         grid.AddThemeConstantOverride("v_separation", 10);
         scroll.AddChild(grid);
 
-        var allRelics = AIOTweaks.Core.GameHelper.GetAllRelicIds();
         _availableRelicEntries.Clear();
+        _relicFavoriteButtons.Clear();
+        _relicCatalogMeta.Clear();
 
         foreach (var r in allRelics)
         {
@@ -112,6 +187,13 @@ public partial class ModSettingsDialog : CanvasLayer
             string fullTooltip = canonical != null ? GameHelper.GetRelicFullTooltip(canonical) : r;
             string relicTitle = !string.IsNullOrWhiteSpace(canonical?.Title.GetFormattedText()) ? canonical.Title.GetFormattedText() : r;
             Color rarityColor = GameHelper.GetRelicRarityColor(canonical);
+            RelicRarity? relicRarity = null;
+            if (canonical != null)
+            {
+                try { relicRarity = canonical.Rarity; } catch { }
+            }
+            string poolId = relicToPool.TryGetValue(r, out var mappedPool) ? mappedPool : "";
+            _relicCatalogMeta[r] = (relicRarity, poolId);
 
             var panel = new FormattedTooltipPanel 
             { 
@@ -191,6 +273,27 @@ public partial class ModSettingsDialog : CanvasLayer
             textVBox.AddChild(rarityLabel);
             row.AddChild(textVBox);
 
+            var capturedRelicId = r;
+            var capturedRelicTitle = relicTitle;
+            var favBtn = new Button
+            {
+                Flat = true,
+                CustomMinimumSize = new Vector2(26, 26),
+                FocusMode = Control.FocusModeEnum.None
+            };
+            UpdateRelicFavStarVisual(favBtn, ConfigManager.IsFavorite("relics", capturedRelicId), capturedRelicTitle);
+            favBtn.Pressed += () =>
+            {
+                bool isFav = ConfigManager.ToggleFavorite("relics", capturedRelicId);
+                UpdateRelicFavStarVisual(favBtn, isFav, capturedRelicTitle);
+                if (_relicFavoritesFilterBtn != null && GodotObject.IsInstanceValid(_relicFavoritesFilterBtn) && _relicFavoritesFilterBtn.ButtonPressed)
+                {
+                    _applyRelicCatalogFilter?.Invoke();
+                }
+            };
+            row.AddChild(favBtn);
+            _relicFavoriteButtons.Add((capturedRelicId, capturedRelicTitle, favBtn));
+
             var btnVBox = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
             btnVBox.AddThemeConstantOverride("separation", 2);
 
@@ -211,18 +314,161 @@ public partial class ModSettingsDialog : CanvasLayer
             });
         }
 
-        searchInput.TextChanged += query =>
+        _applyRelicCatalogFilter = () =>
         {
-            string q = query.Trim();
+            if (!GodotObject.IsInstanceValid(searchInput)) return;
+            string q = searchInput.Text.Trim();
+            bool favoritesOnly = _relicFavoritesFilterBtn != null &&
+                                 GodotObject.IsInstanceValid(_relicFavoritesFilterBtn) &&
+                                 _relicFavoritesFilterBtn.ButtonPressed;
+
             foreach (var entry in _availableRelicEntries)
             {
-                bool matches = string.IsNullOrEmpty(q) ||
-                               entry.SearchText.Contains(q, StringComparison.OrdinalIgnoreCase);
-                entry.Container.Visible = matches;
+                if (!GodotObject.IsInstanceValid(entry.Container)) continue;
+
+                bool matchesSearch = string.IsNullOrEmpty(q) ||
+                                     entry.SearchText.Contains(q, StringComparison.OrdinalIgnoreCase);
+
+                bool hasMeta = _relicCatalogMeta.TryGetValue(entry.Id, out var meta);
+                bool matchesPool = selectedPools.Count == 0 ||
+                                   (hasMeta && !string.IsNullOrEmpty(meta.PoolId) && selectedPools.Contains(meta.PoolId));
+                bool matchesRarity = selectedRarities.Count == 0 ||
+                                     (hasMeta && meta.Rarity.HasValue && selectedRarities.Contains(meta.Rarity.Value));
+                bool matchesFavorite = !favoritesOnly || ConfigManager.IsFavorite("relics", entry.Id);
+
+                entry.Container.Visible = matchesSearch && matchesPool && matchesRarity && matchesFavorite;
             }
         };
 
+        searchInput.TextChanged += _ => _applyRelicCatalogFilter?.Invoke();
+
         return root;
+    }
+
+    private void RefreshRelicFavoritesVisuals()
+    {
+        foreach (var (id, displayName, starBtn) in _relicFavoriteButtons)
+        {
+            if (!GodotObject.IsInstanceValid(starBtn)) continue;
+            UpdateRelicFavStarVisual(starBtn, ConfigManager.IsFavorite("relics", id), displayName);
+        }
+
+        if (_relicFavoritesFilterBtn != null && GodotObject.IsInstanceValid(_relicFavoritesFilterBtn))
+        {
+            UpdateRelicFavFilterVisual(_relicFavoritesFilterBtn, _relicFavoritesFilterBtn.ButtonPressed);
+        }
+
+        _applyRelicCatalogFilter?.Invoke();
+    }
+
+    private static void UpdateRelicFavStarVisual(Button? btn, bool isFavorite, string itemName)
+    {
+        if (btn == null || !GodotObject.IsInstanceValid(btn)) return;
+        btn.Text = isFavorite ? "★" : "☆";
+        btn.Modulate = isFavorite
+            ? new Color(1f, 0.82f, 0.25f)
+            : new Color(0.55f, 0.58f, 0.66f, 0.75f);
+        btn.TooltipText = isFavorite
+            ? $"Remove {itemName} from favorites"
+            : $"Add {itemName} to favorites";
+    }
+
+    private static void UpdateRelicFavFilterVisual(Button? btn, bool active)
+    {
+        if (btn == null || !GodotObject.IsInstanceValid(btn)) return;
+        btn.Modulate = active
+            ? new Color(1f, 0.85f, 0.30f)
+            : new Color(0.80f, 0.82f, 0.88f);
+    }
+
+    private static (List<(string Id, string DisplayName)> Pools, Dictionary<string, string> RelicToPool) BuildRelicPoolLookup(IReadOnlyList<string> allRelics)
+    {
+        var pools = new List<(string Id, string DisplayName)>();
+        var seenPoolIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var relicToPool = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        static string FormatPoolName(RelicPoolModel pool)
+        {
+            string raw = pool.GetType().Name;
+            if (raw.EndsWith("RelicPool", StringComparison.Ordinal))
+                raw = raw[..^"RelicPool".Length];
+            return !string.IsNullOrWhiteSpace(raw) ? GameHelper.FormatPascalOrSnakeToWords(raw) : pool.Id.ToString();
+        }
+
+        try
+        {
+            if (ModelDb.AllCharacters != null)
+            {
+                foreach (var ch in ModelDb.AllCharacters)
+                {
+                    if (ch?.RelicPool == null) continue;
+                    string poolId = ch.RelicPool.Id.ToString();
+                    if (seenPoolIds.Add(poolId))
+                    {
+                        string charName = "";
+                        try { charName = ch.Title.GetFormattedText(); } catch { }
+                        string displayName = !string.IsNullOrWhiteSpace(charName) ? charName : FormatPoolName(ch.RelicPool);
+                        pools.Add((poolId, displayName));
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Debug($"BuildRelicPoolLookup characters scan notice: {ex.Message}");
+        }
+
+        try
+        {
+            if (ModelDb.AllRelicPools != null)
+            {
+                foreach (var pool in ModelDb.AllRelicPools)
+                {
+                    if (pool == null) continue;
+                    string poolId = pool.Id.ToString();
+                    if (seenPoolIds.Add(poolId))
+                    {
+                        pools.Add((poolId, FormatPoolName(pool)));
+                    }
+
+                    try
+                    {
+                        if (pool.AllRelics != null)
+                        {
+                            foreach (var rel in pool.AllRelics)
+                            {
+                                if (rel == null) continue;
+                                relicToPool.TryAdd(rel.GetType().Name, poolId);
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Debug($"BuildRelicPoolLookup pools scan notice: {ex.Message}");
+        }
+
+        foreach (var r in allRelics)
+        {
+            try
+            {
+                var canonical = GameHelper.FindCanonicalRelicModel(r);
+                var pool = canonical?.Pool;
+                if (pool == null) continue;
+                string poolId = pool.Id.ToString();
+                if (seenPoolIds.Add(poolId))
+                {
+                    pools.Add((poolId, FormatPoolName(pool)));
+                }
+                relicToPool[r] = poolId;
+            }
+            catch { }
+        }
+
+        return (pools, relicToPool);
     }
 
     private Control BuildActiveRelicsSubTab()

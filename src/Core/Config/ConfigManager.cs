@@ -17,6 +17,7 @@ public static class ConfigManager
 {
     public const string ConfigFileName = "config.json";
     public const string PresetsFileName = "presets.json";
+    public const string LoadoutsFileName = "loadouts.json";
 
     private static readonly object ConfigLock = new();
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -183,6 +184,12 @@ public static class ConfigManager
         return Path.Combine(rootDir, PresetsFileName);
     }
 
+    public static string GetLoadoutsFilePath()
+    {
+        string rootDir = ModLogger.GetModRootDirectory();
+        return Path.Combine(rootDir, LoadoutsFileName);
+    }
+
     public static List<string> ListPresets()
     {
         return PresetStore.List(GetPresetsFilePath(), ModLogger.Error);
@@ -205,8 +212,12 @@ public static class ConfigManager
 
         string trimmed = name.Trim();
         string path = GetPresetsFilePath();
-        if (PresetStore.Save(path, trimmed, Current.PreRunTweaks, Current.CombatSandbox, ModLogger.Error))
+        Current.UI ??= new UIConfig();
+        Current.UI.Favorites ??= new FavoritesConfig();
+        if (PresetStore.Save(path, trimmed, Current.PreRunTweaks, Current.CombatSandbox, ModLogger.Error, Current.UI.Favorites))
         {
+            Current.UI.ActivePresetName = trimmed;
+            SaveConfig();
             ModLogger.Info($"Saved tweak preset '{trimmed}' to {path}.");
             return true;
         }
@@ -231,6 +242,9 @@ public static class ConfigManager
 
         Current.PreRunTweaks = (preset.PreRunTweaks ?? new PreRunTweaksConfig()).Clone();
         Current.CombatSandbox = (preset.CombatSandbox ?? new CombatSandboxConfig()).Clone();
+        Current.UI ??= new UIConfig();
+        Current.UI.Favorites = (preset.Favorites ?? new FavoritesConfig()).Clone();
+        Current.UI.ActivePresetName = preset.Name;
         SaveConfig();
         RuntimeStateManager.SetGameSpeed(Current.PreRunTweaks.GameSpeedMultiplier);
         ModLogger.Info($"Loaded tweak preset '{trimmed}'.");
@@ -247,11 +261,108 @@ public static class ConfigManager
         string trimmed = name.Trim();
         if (PresetStore.Delete(GetPresetsFilePath(), trimmed, ModLogger.Error))
         {
+            bool clearedActive = false;
+            FavoritesConfig? favSnapshot = null;
+            lock (ConfigLock)
+            {
+                if (Current.UI != null && string.Equals(Current.UI.ActivePresetName, trimmed, StringComparison.OrdinalIgnoreCase))
+                {
+                    Current.UI.ActivePresetName = "";
+                    Current.UI.Favorites ??= new FavoritesConfig();
+                    favSnapshot = Current.UI.Favorites.Clone();
+                    clearedActive = true;
+                }
+            }
+
+            if (clearedActive && favSnapshot != null)
+            {
+                SaveFavoritesOnlyToConfig(favSnapshot, "");
+            }
+
             ModLogger.Info($"Deleted tweak preset '{trimmed}'.");
             return true;
         }
 
         ModLogger.Warn($"Preset '{trimmed}' not found or could not be deleted.");
         return false;
+    }
+
+    public static bool IsFavorite(string category, string id)
+    {
+        lock (ConfigLock)
+        {
+            Current.UI ??= new UIConfig();
+            Current.UI.Favorites ??= new FavoritesConfig();
+            return Current.UI.Favorites.Contains(category, id);
+        }
+    }
+
+    public static bool ToggleFavorite(string category, string id)
+    {
+        bool isNowFavorite;
+        FavoritesConfig snapshot;
+        string activePreset;
+        lock (ConfigLock)
+        {
+            Current.UI ??= new UIConfig();
+            Current.UI.Favorites ??= new FavoritesConfig();
+            isNowFavorite = Current.UI.Favorites.Toggle(category, id);
+            snapshot = Current.UI.Favorites.Clone();
+            activePreset = Current.UI.ActivePresetName ?? "";
+        }
+
+        if (!string.IsNullOrWhiteSpace(activePreset) && PresetExists(activePreset))
+        {
+            PresetStore.UpdateFavoritesOnly(GetPresetsFilePath(), activePreset, snapshot, ModLogger.Error);
+        }
+
+        SaveFavoritesOnlyToConfig(snapshot, activePreset);
+        return isNowFavorite;
+    }
+
+    private static void SaveFavoritesOnlyToConfig(FavoritesConfig favoritesSnapshot, string activePresetName)
+    {
+        lock (ConfigLock)
+        {
+            string path = GetConfigFilePath();
+            try
+            {
+                ModConfig? target = null;
+                if (File.Exists(path))
+                {
+                    string existingJson = File.ReadAllText(path);
+                    if (!string.IsNullOrWhiteSpace(existingJson))
+                    {
+                        target = JsonSerializer.Deserialize<ModConfig>(existingJson, JsonOptions);
+                        if (target == null)
+                        {
+                            ModLogger.Error($"Config file at '{path}' deserialized to null; refusing to overwrite during favorites save.");
+                            return;
+                        }
+                    }
+                }
+
+                target ??= new ModConfig();
+                target.UI ??= new UIConfig();
+                target.UI.Favorites = (favoritesSnapshot ?? new FavoritesConfig()).Clone();
+                target.UI.ActivePresetName = activePresetName ?? "";
+
+                string? dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                string json = JsonSerializer.Serialize(target, JsonOptions);
+                string tmpPath = path + ".tmp";
+                File.WriteAllText(tmpPath, json);
+                File.Move(tmpPath, path, overwrite: true);
+                ModLogger.Verbose("ConfigManager", $"Persisted favorites only to '{path}' (activePreset='{target.UI.ActivePresetName}').");
+            }
+            catch (Exception ex)
+            {
+                ModLogger.Error($"Failed to persist favorites to configuration file: {path}", ex);
+            }
+        }
     }
 }

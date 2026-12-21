@@ -22,7 +22,7 @@ public partial class ModEntry : Node
 {
     public const string ModId = "AIOTweaks";
     public const string ModName = "AIOTweaks";
-    public const string ModVersion = "1.4.2";
+    public const string ModVersion = "1.5.0";
 
 #if DEBUG
     public const string BuildConfiguration = "DEBUG";
@@ -63,6 +63,7 @@ public partial class ModEntry : Node
     private Harmony? _harmony;
     private DebugConsole? _debugConsoleOverlay;
     private ModSettingsDialog? _modSettingsDialog;
+    private MiniHudOverlay? _miniHudOverlay;
     private Callable? _sceneChangedCallable;
     private string _lastSceneName = "";
 
@@ -249,7 +250,11 @@ public partial class ModEntry : Node
             _modSettingsDialog = new ModSettingsDialog();
             GetTree()?.Root?.CallDeferred("add_child", _modSettingsDialog);
 
-            ModLogger.Debug("Debug console and GUI menu overlay attached to scene root.");
+            ModLogger.Verbose("ModEntry", "Instantiating MiniHudOverlay...");
+            _miniHudOverlay = new MiniHudOverlay();
+            GetTree()?.Root?.CallDeferred("add_child", _miniHudOverlay);
+
+            ModLogger.Debug("Debug console, GUI menu overlay, and Mini-HUD attached to scene root.");
         }
         catch (Exception ex)
         {
@@ -324,6 +329,12 @@ public partial class ModEntry : Node
                 _modSettingsDialog.QueueFree();
             }
             _modSettingsDialog = null;
+
+            if (_miniHudOverlay != null && GodotObject.IsInstanceValid(_miniHudOverlay))
+            {
+                _miniHudOverlay.QueueFree();
+            }
+            _miniHudOverlay = null;
 
             ModLogger.Verbose("ModEntry", "Resetting runtime session state...");
             RuntimeStateManager.ResetEngineTimeScale();

@@ -8,6 +8,7 @@ using AIOTweaks.Core.Logging;
 using AIOTweaks.Core.State;
 using AIOTweaks.Cheats;
 using AIOTweaks.Hooks;
+using AIOTweaks.UI.Overlay;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 
@@ -63,6 +64,58 @@ public partial class ModSettingsDialog : CanvasLayer
         _tweaksRunLockNoticeContainer.AddChild(_tweaksRunLockNoticeLabel);
         rootVbox.AddChild(_tweaksRunLockNoticeContainer);
 
+        _customRunStatusPill = new PanelContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        _customRunStatusStyle = new StyleBoxFlat
+        {
+            BgColor = new Color(0.07f, 0.18f, 0.11f, 0.95f),
+            BorderColor = new Color(0.30f, 0.82f, 0.48f, 0.90f),
+            BorderWidthLeft = 1,
+            BorderWidthRight = 1,
+            BorderWidthTop = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 6,
+            CornerRadiusTopRight = 6,
+            CornerRadiusBottomLeft = 6,
+            CornerRadiusBottomRight = 6,
+            ContentMarginLeft = 14,
+            ContentMarginRight = 14,
+            ContentMarginTop = 8,
+            ContentMarginBottom = 8
+        };
+        _customRunStatusPill.AddThemeStyleboxOverride("panel", _customRunStatusStyle);
+
+        var statusRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        statusRow.AddThemeConstantOverride("separation", 10);
+
+        _customRunStatusLabel = new Label
+        {
+            Text = "Standard Run — Achievements Enabled",
+            Modulate = new Color(0.62f, 0.96f, 0.72f),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            MouseFilter = Control.MouseFilterEnum.Pass
+        };
+        statusRow.AddChild(_customRunStatusLabel);
+
+        _revertToStandardBtn = new Button
+        {
+            Text = "Revert to Standard",
+            Icon = ModIcons.Get("reset", new Color(1f, 0.75f, 0.30f)),
+            CustomMinimumSize = new Vector2(150, 28),
+            TooltipText = "Reset all custom-run tweaks back to standard defaults (preserves hotkeys, Mini-HUD, Favorites, and Game Speed).",
+            Visible = false,
+            Disabled = true
+        };
+        _revertToStandardBtn.Pressed += RevertToStandardTweaks;
+        statusRow.AddChild(_revertToStandardBtn);
+
+        _customRunStatusPill.AddChild(statusRow);
+        rootVbox.AddChild(_customRunStatusPill);
+        UpdateCustomRunStatusPill();
+
         var presetsVBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         presetsVBox.AddThemeConstantOverride("separation", 8);
 
@@ -102,6 +155,8 @@ public partial class ModSettingsDialog : CanvasLayer
                 SyncLiveTweaksToActiveSnapshot(ConfigManager.Current.PreRunTweaks);
                 LoadSettingsValues();
                 RefreshPresetsDropdown(selected);
+                UpdateCustomRunStatusPill();
+                RefreshAllFavoritesVisuals();
                 try
                 {
                     int newEnergy = ConfigManager.Current.PreRunTweaks.MaxEnergy;
@@ -137,6 +192,7 @@ public partial class ModSettingsDialog : CanvasLayer
                     if (ConfigManager.DeletePreset(selected))
                     {
                         RefreshPresetsDropdown();
+                        RefreshAllFavoritesVisuals();
                     }
                 },
                 confirmText: "Delete",
@@ -258,6 +314,8 @@ public partial class ModSettingsDialog : CanvasLayer
         hotkeysBox.AddChild(_showConsoleOnStartCheck);
 
         leftCol.AddChild(CreateSectionCard("Hotkeys", hotkeysBox, new Color(0.4f, 0.85f, 1f)));
+
+        leftCol.AddChild(BuildMiniHudSectionCard());
 
         var preRunBox = new VBoxContainer();
         preRunBox.AddThemeConstantOverride("separation", 8);
@@ -766,20 +824,26 @@ public partial class ModSettingsDialog : CanvasLayer
         }
     }
 
-    private void ResetPlayerScalingSection(bool finalize = true)
+    private void ResetPlayerScalingSection(bool finalize = true, bool resetGameSpeed = true)
     {
         var tweaks = ConfigManager.Current.PreRunTweaks;
         int prevEnergy = RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks?.MaxEnergy ?? tweaks.MaxEnergy;
         tweaks.PlayerDamageMultiplier = 1.0f;
         tweaks.PlayerDefendMultiplier = 1.0f;
         tweaks.MaxEnergy = 3;
-        tweaks.GameSpeedMultiplier = 1.0f;
+        if (resetGameSpeed)
+        {
+            tweaks.GameSpeedMultiplier = 1.0f;
+        }
         tweaks.OrbValueMultiplier = 1.0f;
         tweaks.BonusOrbPassiveTriggers = 0;
         tweaks.SummonAmountMultiplier = 1.0f;
         tweaks.BonusCardPlayCount = 0;
         tweaks.BonusXValue = 0;
-        RuntimeStateManager.SetGameSpeed(1.0f);
+        if (resetGameSpeed)
+        {
+            RuntimeStateManager.SetGameSpeed(1.0f);
+        }
         if (finalize)
         {
             SyncLiveTweaksToActiveSnapshot(tweaks);
@@ -904,17 +968,296 @@ public partial class ModSettingsDialog : CanvasLayer
         }
 
         int selectIdx = 0;
+        string? targetName = !string.IsNullOrWhiteSpace(selectName)
+            ? selectName
+            : ConfigManager.Current.UI.ActivePresetName;
+
         for (int i = 0; i < presets.Count; i++)
         {
             string name = presets[i];
             _presetOptionButton.AddItem(name, i);
             _presetOptionButton.SetItemMetadata(i, name);
-            if (!string.IsNullOrEmpty(selectName) && name.Equals(selectName, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrEmpty(targetName) && name.Equals(targetName, StringComparison.OrdinalIgnoreCase))
             {
                 selectIdx = i;
             }
         }
         _presetOptionButton.Select(selectIdx);
+    }
+
+    private PanelContainer BuildMiniHudSectionCard()
+    {
+        var hudBox = new VBoxContainer();
+        hudBox.AddThemeConstantOverride("separation", 8);
+
+        CheckBox AddMiniHudToggle(string text, Action<MiniHudConfig, bool> setter, string? tooltip = null)
+        {
+            var check = new CheckBox
+            {
+                Text = text,
+                TooltipText = tooltip ?? ""
+            };
+            check.Toggled += val =>
+            {
+                if (_isLoadingSettings) return;
+                var hud = ConfigManager.Current.UI.MiniHud ??= new MiniHudConfig();
+                setter(hud, val);
+                ConfigManager.SaveConfig();
+                MiniHudOverlay.Instance?.Refresh();
+            };
+            return check;
+        }
+
+        _miniHudEnabledCheck = AddMiniHudToggle(
+            " Enable Mini-HUD",
+            (h, v) => h.Enabled = v,
+            "Show a draggable translucent pill listing active cheats and modifiers during gameplay.");
+        hudBox.AddChild(_miniHudEnabledCheck);
+
+        _miniHudHideWhenIdleCheck = AddMiniHudToggle(
+            " Hide When Nothing Active",
+            (h, v) => h.HideWhenIdle = v,
+            "Automatically hide the Mini-HUD when no enabled indicators are currently active.");
+        hudBox.AddChild(_miniHudHideWhenIdleCheck);
+
+        var opacityRow = new HBoxContainer();
+        opacityRow.AddChild(new Label { Text = "Opacity: ", CustomMinimumSize = new Vector2(120, 0) });
+        _miniHudOpacitySlider = new HSlider
+        {
+            MinValue = 0.3,
+            MaxValue = 1.0,
+            Step = 0.05,
+            Value = 0.85,
+            Scrollable = false,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(140, 0),
+            TooltipText = "Adjust Mini-HUD transparency (30%–100%)."
+        };
+        _miniHudOpacityLabel = new Label
+        {
+            Text = " 85%",
+            CustomMinimumSize = new Vector2(52, 0),
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        _miniHudOpacitySlider.ValueChanged += val =>
+        {
+            if (_miniHudOpacityLabel != null)
+            {
+                _miniHudOpacityLabel.Text = $" {Math.Round(val * 100)}%";
+            }
+            if (_isLoadingSettings) return;
+            var hud = ConfigManager.Current.UI.MiniHud ??= new MiniHudConfig();
+            hud.Opacity = (float)Math.Round(val, 2);
+            MiniHudOverlay.Instance?.Refresh();
+        };
+        _miniHudOpacitySlider.DragEnded += changed =>
+        {
+            if (!changed || _isLoadingSettings) return;
+            ConfigManager.SaveConfig();
+        };
+        opacityRow.AddChild(_miniHudOpacitySlider);
+        opacityRow.AddChild(_miniHudOpacityLabel);
+        hudBox.AddChild(opacityRow);
+
+        var resetPosRow = new HBoxContainer();
+        var resetPosBtn = new Button
+        {
+            Text = "Reset Position",
+            Icon = ModIcons.Get("reset", new Color(0.95f, 0.72f, 0.38f)),
+            TooltipText = "Reset the Mini-HUD pill back to the default top-left screen corner."
+        };
+        resetPosBtn.Pressed += () => MiniHudOverlay.ResetPosition();
+        resetPosRow.AddChild(resetPosBtn);
+        hudBox.AddChild(resetPosRow);
+
+        hudBox.AddChild(new HSeparator());
+        hudBox.AddChild(new Label
+        {
+            Text = "Visible Indicators",
+            Modulate = new Color(0.75f, 0.82f, 0.92f)
+        });
+
+        var indicatorGrid = new GridContainer
+        {
+            Columns = 2,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
+        indicatorGrid.AddThemeConstantOverride("h_separation", 12);
+        indicatorGrid.AddThemeConstantOverride("v_separation", 4);
+
+        _miniHudShowGodModeCheck = AddMiniHudToggle(" God Mode", (h, v) => h.ShowGodMode = v);
+        _miniHudShowInfEnergyCheck = AddMiniHudToggle(" Infinite Energy", (h, v) => h.ShowInfiniteEnergy = v);
+        _miniHudShowOneHitKillCheck = AddMiniHudToggle(" 1-Hit Kill", (h, v) => h.ShowOneHitKill = v);
+        _miniHudShowInfPotionsCheck = AddMiniHudToggle(" Infinite Potions", (h, v) => h.ShowInfinitePotions = v);
+        _miniHudShowNoExhaustCheck = AddMiniHudToggle(" No Exhaust", (h, v) => h.ShowNoExhaust = v);
+        _miniHudShowInfStarsCheck = AddMiniHudToggle(" Infinite Stars", (h, v) => h.ShowInfiniteStars = v);
+        _miniHudShowKeepBlockCheck = AddMiniHudToggle(" Keep Block", (h, v) => h.ShowKeepBlock = v);
+        _miniHudShowKeepEtherealCheck = AddMiniHudToggle(" Keep Ethereal", (h, v) => h.ShowKeepEthereal = v);
+        _miniHudShowNoAfflictionsCheck = AddMiniHudToggle(" No Afflictions", (h, v) => h.ShowNoAfflictions = v);
+        _miniHudShowFreeMapNavCheck = AddMiniHudToggle(" Free Map Nav", (h, v) => h.ShowFreeMapNav = v);
+        _miniHudShowGameSpeedCheck = AddMiniHudToggle(" Game Speed", (h, v) => h.ShowGameSpeed = v);
+        _miniHudShowEndlessLoopCheck = AddMiniHudToggle(" Endless Loop", (h, v) => h.ShowEndlessLoop = v);
+
+        indicatorGrid.AddChild(_miniHudShowGodModeCheck);
+        indicatorGrid.AddChild(_miniHudShowInfEnergyCheck);
+        indicatorGrid.AddChild(_miniHudShowOneHitKillCheck);
+        indicatorGrid.AddChild(_miniHudShowInfPotionsCheck);
+        indicatorGrid.AddChild(_miniHudShowNoExhaustCheck);
+        indicatorGrid.AddChild(_miniHudShowInfStarsCheck);
+        indicatorGrid.AddChild(_miniHudShowKeepBlockCheck);
+        indicatorGrid.AddChild(_miniHudShowKeepEtherealCheck);
+        indicatorGrid.AddChild(_miniHudShowNoAfflictionsCheck);
+        indicatorGrid.AddChild(_miniHudShowFreeMapNavCheck);
+        indicatorGrid.AddChild(_miniHudShowGameSpeedCheck);
+        indicatorGrid.AddChild(_miniHudShowEndlessLoopCheck);
+        hudBox.AddChild(indicatorGrid);
+
+        return CreateSectionCard(
+            "Mini-HUD",
+            hudBox,
+            new Color(0.45f, 0.92f, 0.78f),
+            subtitle: "Draggable on-screen active cheat indicator");
+    }
+
+    private void LoadMiniHudControls()
+    {
+        var hud = ConfigManager.Current.UI.MiniHud ??= new MiniHudConfig();
+        if (_miniHudEnabledCheck != null) _miniHudEnabledCheck.ButtonPressed = hud.Enabled;
+        if (_miniHudHideWhenIdleCheck != null) _miniHudHideWhenIdleCheck.ButtonPressed = hud.HideWhenIdle;
+        if (_miniHudOpacitySlider != null) _miniHudOpacitySlider.Value = CleanSliderValue(hud.Opacity);
+        if (_miniHudOpacityLabel != null) _miniHudOpacityLabel.Text = $" {Math.Round(hud.Opacity * 100)}%";
+        if (_miniHudShowGodModeCheck != null) _miniHudShowGodModeCheck.ButtonPressed = hud.ShowGodMode;
+        if (_miniHudShowInfEnergyCheck != null) _miniHudShowInfEnergyCheck.ButtonPressed = hud.ShowInfiniteEnergy;
+        if (_miniHudShowOneHitKillCheck != null) _miniHudShowOneHitKillCheck.ButtonPressed = hud.ShowOneHitKill;
+        if (_miniHudShowInfPotionsCheck != null) _miniHudShowInfPotionsCheck.ButtonPressed = hud.ShowInfinitePotions;
+        if (_miniHudShowNoExhaustCheck != null) _miniHudShowNoExhaustCheck.ButtonPressed = hud.ShowNoExhaust;
+        if (_miniHudShowInfStarsCheck != null) _miniHudShowInfStarsCheck.ButtonPressed = hud.ShowInfiniteStars;
+        if (_miniHudShowKeepBlockCheck != null) _miniHudShowKeepBlockCheck.ButtonPressed = hud.ShowKeepBlock;
+        if (_miniHudShowKeepEtherealCheck != null) _miniHudShowKeepEtherealCheck.ButtonPressed = hud.ShowKeepEthereal;
+        if (_miniHudShowNoAfflictionsCheck != null) _miniHudShowNoAfflictionsCheck.ButtonPressed = hud.ShowNoAfflictions;
+        if (_miniHudShowFreeMapNavCheck != null) _miniHudShowFreeMapNavCheck.ButtonPressed = hud.ShowFreeMapNav;
+        if (_miniHudShowGameSpeedCheck != null) _miniHudShowGameSpeedCheck.ButtonPressed = hud.ShowGameSpeed;
+        if (_miniHudShowEndlessLoopCheck != null) _miniHudShowEndlessLoopCheck.ButtonPressed = hud.ShowEndlessLoop;
+    }
+
+    private void UpdateCustomRunStatusPill()
+    {
+        if (_customRunStatusPill == null || !GodotObject.IsInstanceValid(_customRunStatusPill)
+            || _customRunStatusLabel == null || !GodotObject.IsInstanceValid(_customRunStatusLabel))
+        {
+            return;
+        }
+
+        var modified = ConfigManager.Current.PreRunTweaks.GetModifiedCustomTweaks();
+        bool isCustom = modified.Count > 0;
+
+        var activeSnap = RunTweaksSaveManager.HasActiveRunSnapshot ? RunTweaksSaveManager.ActiveSnapshot : null;
+        string activeSuffix = "";
+        string activeTooltipSection = "";
+        if (activeSnap?.PreRunTweaks != null)
+        {
+            var activeModified = activeSnap.PreRunTweaks.GetModifiedCustomTweaks();
+            bool activeIsCustom = activeSnap.IsCustom || activeModified.Count > 0;
+            activeSuffix = activeIsCustom
+                ? $"  |  Active run: Custom{(activeModified.Count > 0 ? $" ({activeModified.Count})" : "")}"
+                : "  |  Active run: Standard";
+
+            if (activeModified.Count > 0)
+            {
+                activeTooltipSection = "\n\nActive run snapshot:\n• " + string.Join("\n• ", activeModified);
+            }
+            else if (activeSnap.IsCustom)
+            {
+                activeTooltipSection = "\n\nActive run snapshot: Custom (marked earlier in this run).";
+            }
+            else
+            {
+                activeTooltipSection = "\n\nActive run snapshot: Standard.";
+            }
+        }
+
+        if (!isCustom)
+        {
+            if (_customRunStatusStyle != null)
+            {
+                _customRunStatusStyle.BgColor = new Color(0.07f, 0.18f, 0.11f, 0.95f);
+                _customRunStatusStyle.BorderColor = new Color(0.30f, 0.82f, 0.48f, 0.90f);
+            }
+            _customRunStatusLabel.Text = "Standard Run — Achievements Enabled" + activeSuffix;
+            _customRunStatusLabel.Modulate = new Color(0.62f, 0.96f, 0.72f);
+
+            string tip = "All pre-run tweaks are at standard defaults.\nAchievements remain enabled." + activeTooltipSection;
+            _customRunStatusPill.TooltipText = tip;
+            _customRunStatusLabel.TooltipText = tip;
+
+            if (_revertToStandardBtn != null && GodotObject.IsInstanceValid(_revertToStandardBtn))
+            {
+                _revertToStandardBtn.Visible = false;
+                _revertToStandardBtn.Disabled = true;
+            }
+        }
+        else
+        {
+            if (_customRunStatusStyle != null)
+            {
+                _customRunStatusStyle.BgColor = new Color(0.22f, 0.15f, 0.06f, 0.95f);
+                _customRunStatusStyle.BorderColor = new Color(0.95f, 0.68f, 0.22f, 0.90f);
+            }
+            string noun = modified.Count == 1 ? "tweak" : "tweaks";
+            _customRunStatusLabel.Text = $"Custom Run — {modified.Count} {noun} active" + activeSuffix;
+            _customRunStatusLabel.Modulate = new Color(1.0f, 0.84f, 0.45f);
+
+            string tip = "Modified tweaks marking runs as Custom:\n• " + string.Join("\n• ", modified) + activeTooltipSection;
+            _customRunStatusPill.TooltipText = tip;
+            _customRunStatusLabel.TooltipText = tip;
+
+            if (_revertToStandardBtn != null && GodotObject.IsInstanceValid(_revertToStandardBtn))
+            {
+                _revertToStandardBtn.Visible = true;
+                _revertToStandardBtn.Disabled = false;
+            }
+        }
+    }
+
+    private void RevertToStandardTweaks()
+    {
+        var tweaks = ConfigManager.Current.PreRunTweaks;
+        var preResetSnap = RunTweaksSaveManager.ActiveSnapshot?.PreRunTweaks ?? tweaks;
+        bool hadCustomEnergy = preResetSnap.MaxEnergy != 3 || tweaks.MaxEnergy != 3;
+        float savedGameSpeed = tweaks.GameSpeedMultiplier;
+        bool savedBypassTutorial = tweaks.BypassTutorialAndDiscoveryLocks;
+        bool savedForceNeow = tweaks.ForceNeowBonus;
+
+        ResetPreRunSection(finalize: false);
+        ResetEndlessSection(finalize: false);
+        ResetMapWeightsSection(finalize: false);
+        ResetEnemyScalingSection(finalize: false);
+        ResetPlayerScalingSection(finalize: false, resetGameSpeed: false);
+        ResetRestRewardsShopSection(finalize: false);
+
+        // Preserve non-custom QoL preferences (hotkeys, Mini-HUD, and Favorites are untouched).
+        tweaks.GameSpeedMultiplier = savedGameSpeed;
+        tweaks.BypassTutorialAndDiscoveryLocks = savedBypassTutorial;
+        tweaks.ForceNeowBonus = savedForceNeow;
+
+        SyncLiveTweaksToActiveSnapshot(tweaks);
+        ConfigManager.SaveConfig();
+
+        try
+        {
+            if (hadCustomEnergy)
+            {
+                GameHelper.SetPlayerMaxEnergy(3);
+            }
+            GameHelper.RescaleActiveMonstersHp();
+            GameHelper.RefreshCombatIntents();
+            GameHelper.RefreshAllVisibleCards();
+        }
+        catch { }
+
+        LoadSettingsValues();
+        UpdateCustomRunStatusPill();
+        ModLogger.Info("Reverted custom-run tweaks to Standard defaults (hotkeys, Mini-HUD, Favorites, and Game Speed preserved).");
     }
 
     private static void SyncLiveTweaksToActiveSnapshot(PreRunTweaksConfig tweaks, bool persistToDisk = true)

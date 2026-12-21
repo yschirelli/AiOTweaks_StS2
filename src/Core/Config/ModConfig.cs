@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Text.Json.Serialization;
 
 namespace AIOTweaks.Core.Config;
@@ -275,37 +278,90 @@ public sealed class PreRunTweaksConfig
                (EndlessMode?.Enabled == true);
     }
 
-    public bool IsCustomRun()
+    public List<string> GetModifiedCustomTweaks()
     {
-        if (IsMapTweakModified()) return true;
-        if (!string.IsNullOrWhiteSpace(CustomSeed)) return true;
+        var modified = new List<string>();
+        var dist = MapNodeDistribution;
+        if (dist != null)
+        {
+            if (Math.Abs(dist.EliteWeightMultiplier - 1.0f) > 0.001f)
+                modified.Add($"Elite Weight: {dist.EliteWeightMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+            if (Math.Abs(dist.ShopWeightMultiplier - 1.0f) > 0.001f)
+                modified.Add($"Shop Weight: {dist.ShopWeightMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+            if (Math.Abs(dist.EventWeightMultiplier - 1.0f) > 0.001f)
+                modified.Add($"Event Weight: {dist.EventWeightMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+            if (Math.Abs(dist.RestSiteWeightMultiplier - 1.0f) > 0.001f)
+                modified.Add($"Rest Site Weight: {dist.RestSiteWeightMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+            if (Math.Abs(dist.CombatWeightMultiplier - 1.0f) > 0.001f)
+                modified.Add($"Combat Weight: {dist.CombatWeightMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+            if (Math.Abs(dist.TreasureRoomMultiplier - 1.0f) > 0.001f)
+                modified.Add($"Treasure Weight: {dist.TreasureRoomMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+        }
 
-        return Math.Abs(GoldRewardMultiplier - 1.0f) > 0.001f ||
-               Math.Abs(ShopDiscountMultiplier - 1.0f) > 0.001f ||
-               CardRewardCount != 3 ||
-               StartingGoldBonus != 0 ||
-               StartingMaxHpBonus != 0 ||
-               Math.Abs(PlayerDamageMultiplier - 1.0f) > 0.001f ||
-               Math.Abs(PlayerDefendMultiplier - 1.0f) > 0.001f ||
-               MaxEnergy != 3 ||
-               Math.Abs(EnemyHealthMultiplier - 1.0f) > 0.001f ||
-               Math.Abs(EnemyDamageMultiplier - 1.0f) > 0.001f ||
-               Math.Abs(EnemyDefendMultiplier - 1.0f) > 0.001f ||
-               PotionSlots != 3 ||
-               AllowMultipleRelics ||
-               Math.Abs(OrbValueMultiplier - 1.0f) > 0.001f ||
-               BonusOrbPassiveTriggers != 0 ||
-               Math.Abs(SummonAmountMultiplier - 1.0f) > 0.001f ||
-               BonusCardPlayCount != 0 ||
-               BonusXValue != 0 ||
-               Math.Abs(RestSiteHealMultiplier - 1.0f) > 0.001f ||
-               Math.Abs(CardUpgradeChanceMultiplier - 1.0f) > 0.001f ||
-               GuaranteedPotionDrops ||
-               CardRewardPickCount != 1 ||
-               UnlimitedShopCardRemoval ||
-               AutoRefillShop ||
-               UnlimitedCardUpgrades;
+        if (MapRoomCount != 15)
+            modified.Add($"Map Rooms: {MapRoomCount}");
+        if (FreeMapNavigation)
+            modified.Add("Free Map Navigation");
+        if (EndlessMode?.Enabled == true)
+            modified.Add("Endless Mode");
+        if (!string.IsNullOrWhiteSpace(CustomSeed))
+            modified.Add($"Custom Seed: {CustomSeed.Trim()}");
+
+        if (Math.Abs(GoldRewardMultiplier - 1.0f) > 0.001f)
+            modified.Add($"Gold Reward: {GoldRewardMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+        if (Math.Abs(ShopDiscountMultiplier - 1.0f) > 0.001f)
+            modified.Add($"Shop Prices: {ShopDiscountMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+        if (CardRewardCount != 3)
+            modified.Add($"Card Reward Choices: {CardRewardCount}");
+        if (StartingGoldBonus != 0)
+            modified.Add($"Starting Gold: {(StartingGoldBonus > 0 ? "+" : "")}{StartingGoldBonus}");
+        if (StartingMaxHpBonus != 0)
+            modified.Add($"Starting Max HP: {(StartingMaxHpBonus > 0 ? "+" : "")}{StartingMaxHpBonus}");
+        if (Math.Abs(PlayerDamageMultiplier - 1.0f) > 0.001f)
+            modified.Add($"Player Damage: {PlayerDamageMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+        if (Math.Abs(PlayerDefendMultiplier - 1.0f) > 0.001f)
+            modified.Add($"Player Block: {PlayerDefendMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+        if (MaxEnergy != 3)
+            modified.Add($"Max Energy: {MaxEnergy}");
+        if (Math.Abs(EnemyHealthMultiplier - 1.0f) > 0.001f)
+            modified.Add($"Enemy HP: {EnemyHealthMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+        if (Math.Abs(EnemyDamageMultiplier - 1.0f) > 0.001f)
+            modified.Add($"Enemy Damage: {EnemyDamageMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+        if (Math.Abs(EnemyDefendMultiplier - 1.0f) > 0.001f)
+            modified.Add($"Enemy Block: {EnemyDefendMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+        if (PotionSlots != 3)
+            modified.Add($"Potion Slots: {PotionSlots}");
+        if (AllowMultipleRelics)
+            modified.Add("Allow Duplicate Relics");
+        if (Math.Abs(OrbValueMultiplier - 1.0f) > 0.001f)
+            modified.Add($"Orb Value: {OrbValueMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+        if (BonusOrbPassiveTriggers != 0)
+            modified.Add($"Bonus Orb Triggers: {(BonusOrbPassiveTriggers > 0 ? "+" : "")}{BonusOrbPassiveTriggers}");
+        if (Math.Abs(SummonAmountMultiplier - 1.0f) > 0.001f)
+            modified.Add($"Summon Amount: {SummonAmountMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+        if (BonusCardPlayCount != 0)
+            modified.Add($"Bonus Card Plays: {(BonusCardPlayCount > 0 ? "+" : "")}{BonusCardPlayCount}");
+        if (BonusXValue != 0)
+            modified.Add($"Bonus X Value: {(BonusXValue > 0 ? "+" : "")}{BonusXValue}");
+        if (Math.Abs(RestSiteHealMultiplier - 1.0f) > 0.001f)
+            modified.Add($"Rest Site Heal: {RestSiteHealMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+        if (Math.Abs(CardUpgradeChanceMultiplier - 1.0f) > 0.001f)
+            modified.Add($"Card Upgrade Chance: {CardUpgradeChanceMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x");
+        if (GuaranteedPotionDrops)
+            modified.Add("Guaranteed Potion Drops");
+        if (CardRewardPickCount != 1)
+            modified.Add($"Card Picks Per Reward: {CardRewardPickCount}");
+        if (UnlimitedShopCardRemoval)
+            modified.Add("Unlimited Shop Removals");
+        if (AutoRefillShop)
+            modified.Add("Auto-Refill Shop");
+        if (UnlimitedCardUpgrades)
+            modified.Add("Unlimited Card Upgrades");
+
+        return modified;
     }
+
+    public bool IsCustomRun() => GetModifiedCustomTweaks().Count > 0;
 }
 
 public sealed class EndlessModeConfig
@@ -388,6 +444,160 @@ public sealed class CombatSandboxConfig
     }
 }
 
+public sealed class FavoritesConfig
+{
+    [JsonPropertyName("cards")]
+    public List<string> Cards { get; set; } = new();
+
+    [JsonPropertyName("relics")]
+    public List<string> Relics { get; set; } = new();
+
+    [JsonPropertyName("potions")]
+    public List<string> Potions { get; set; } = new();
+
+    [JsonPropertyName("statuses")]
+    public List<string> Statuses { get; set; } = new();
+
+    public List<string> GetList(string category)
+    {
+        string normalized = category?.Trim().ToLowerInvariant() ?? "";
+        return normalized switch
+        {
+            "cards" => Cards ??= new(),
+            "relics" => Relics ??= new(),
+            "potions" => Potions ??= new(),
+            "statuses" => Statuses ??= new(),
+            _ => throw new ArgumentException($"Unsupported favorites category: '{category}'.", nameof(category))
+        };
+    }
+
+    public bool Contains(string category, string id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return false;
+        }
+
+        string trimmed = id.Trim();
+        var list = GetList(category);
+        return list.Any(item => string.Equals(item, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public bool Toggle(string category, string id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return false;
+        }
+
+        string trimmed = id.Trim();
+        var list = GetList(category);
+        int removed = list.RemoveAll(item => string.Equals(item, trimmed, StringComparison.OrdinalIgnoreCase));
+        if (removed > 0)
+        {
+            return false;
+        }
+
+        list.Add(trimmed);
+        return true;
+    }
+
+    public FavoritesConfig Clone()
+    {
+        return new FavoritesConfig
+        {
+            Cards = Cards != null ? new List<string>(Cards) : new List<string>(),
+            Relics = Relics != null ? new List<string>(Relics) : new List<string>(),
+            Potions = Potions != null ? new List<string>(Potions) : new List<string>(),
+            Statuses = Statuses != null ? new List<string>(Statuses) : new List<string>()
+        };
+    }
+}
+
+public sealed class MiniHudConfig
+{
+    private float _opacity = 0.85f;
+
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; } = false;
+
+    [JsonPropertyName("posX")]
+    public float? PosX { get; set; }
+
+    [JsonPropertyName("posY")]
+    public float? PosY { get; set; }
+
+    [JsonPropertyName("opacity")]
+    public float Opacity
+    {
+        get => Math.Clamp(_opacity, 0.3f, 1.0f);
+        set => _opacity = Math.Clamp(value, 0.3f, 1.0f);
+    }
+
+    [JsonPropertyName("hideWhenIdle")]
+    public bool HideWhenIdle { get; set; } = true;
+
+    [JsonPropertyName("showGodMode")]
+    public bool ShowGodMode { get; set; } = true;
+
+    [JsonPropertyName("showInfiniteEnergy")]
+    public bool ShowInfiniteEnergy { get; set; } = true;
+
+    [JsonPropertyName("showOneHitKill")]
+    public bool ShowOneHitKill { get; set; } = true;
+
+    [JsonPropertyName("showInfinitePotions")]
+    public bool ShowInfinitePotions { get; set; } = true;
+
+    [JsonPropertyName("showNoExhaust")]
+    public bool ShowNoExhaust { get; set; } = true;
+
+    [JsonPropertyName("showInfiniteStars")]
+    public bool ShowInfiniteStars { get; set; } = true;
+
+    [JsonPropertyName("showKeepBlock")]
+    public bool ShowKeepBlock { get; set; } = true;
+
+    [JsonPropertyName("showKeepEthereal")]
+    public bool ShowKeepEthereal { get; set; } = true;
+
+    [JsonPropertyName("showNoAfflictions")]
+    public bool ShowNoAfflictions { get; set; } = true;
+
+    [JsonPropertyName("showFreeMapNav")]
+    public bool ShowFreeMapNav { get; set; } = true;
+
+    [JsonPropertyName("showGameSpeed")]
+    public bool ShowGameSpeed { get; set; } = true;
+
+    [JsonPropertyName("showEndlessLoop")]
+    public bool ShowEndlessLoop { get; set; } = true;
+
+    public MiniHudConfig Clone()
+    {
+        return new MiniHudConfig
+        {
+            Enabled = Enabled,
+            PosX = PosX,
+            PosY = PosY,
+            Opacity = Opacity,
+            HideWhenIdle = HideWhenIdle,
+            ShowGodMode = ShowGodMode,
+            ShowInfiniteEnergy = ShowInfiniteEnergy,
+            ShowOneHitKill = ShowOneHitKill,
+            ShowInfinitePotions = ShowInfinitePotions,
+            ShowNoExhaust = ShowNoExhaust,
+            ShowInfiniteStars = ShowInfiniteStars,
+            ShowKeepBlock = ShowKeepBlock,
+            ShowKeepEthereal = ShowKeepEthereal,
+            ShowNoAfflictions = ShowNoAfflictions,
+            ShowFreeMapNav = ShowFreeMapNav,
+            ShowGameSpeed = ShowGameSpeed,
+            ShowEndlessLoop = ShowEndlessLoop
+        };
+    }
+}
+
 public sealed class UIConfig
 {
     [JsonPropertyName("showDebugConsoleOnStart")]
@@ -404,6 +614,15 @@ public sealed class UIConfig
 
     [JsonPropertyName("menuHeight")]
     public float? MenuHeight { get; set; }
+
+    [JsonPropertyName("favorites")]
+    public FavoritesConfig Favorites { get; set; } = new();
+
+    [JsonPropertyName("activePresetName")]
+    public string ActivePresetName { get; set; } = "";
+
+    [JsonPropertyName("miniHud")]
+    public MiniHudConfig MiniHud { get; set; } = new();
 }
 
 public sealed class CardCostOverrideEntry

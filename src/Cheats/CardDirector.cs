@@ -802,6 +802,204 @@ public static class CardDirector
     /// </summary>
     public static bool ToggleUpgradeInDeck(string cardId) => AdjustUpgradeInDeck(cardId, 1);
 
+    private static CardPile? GetCombatPile(PlayerCombatState combatState, PileType destination) => destination switch
+    {
+        PileType.Hand => combatState.Hand,
+        PileType.Draw => combatState.DrawPile,
+        PileType.Discard => combatState.DiscardPile,
+        PileType.Exhaust => combatState.ExhaustPile,
+        _ => null
+    };
+
+    private static void ManualMoveCardToPile(CardModel targetCard, CardPile? oldPile, CardPile targetPile, PlayerCombatState combatState, bool wasInHand)
+    {
+        if (oldPile != null)
+        {
+            oldPile.RemoveInternal(targetCard, false);
+            oldPile.InvokeContentsChanged();
+        }
+        else
+        {
+            foreach (var pile in combatState.AllPiles)
+            {
+                if (pile?.Cards != null && pile.Cards.Contains(targetCard))
+                {
+                    pile.RemoveInternal(targetCard, false);
+                    pile.InvokeContentsChanged();
+                }
+            }
+        }
+
+        if (wasInHand && NPlayerHand.Instance != null)
+        {
+            try { NPlayerHand.Instance.Remove(targetCard); } catch { }
+        }
+
+        targetPile.AddInternal(targetCard, -1, false);
+        targetPile.InvokeContentsChanged();
+        targetPile.InvokeCardAddFinished();
+    }
+
+    private static async Task MoveCardToPileAsync(
+        CardModel targetCard,
+        CardPile? oldPile,
+        CardPile targetPile,
+        PlayerCombatState combatState,
+        PileType destination,
+        CardPilePosition position,
+        bool wasInHand)
+    {
+        try
+        {
+            await CardPileCmd.Add(targetCard, destination, position, null, false);
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Debug($"CardPileCmd.Add fallback notice for '{targetCard.GetType().Name}' -> {destination}: {ex.Message}");
+            ManualMoveCardToPile(targetCard, oldPile, targetPile, combatState, wasInHand);
+        }
+
+        try { oldPile?.InvokeContentsChanged(); } catch { }
+        try { targetPile.InvokeContentsChanged(); } catch { }
+        try { targetPile.InvokeCardAddFinished(); } catch { }
+        if (wasInHand || destination == PileType.Hand)
+        {
+            try { NPlayerHand.Instance?.ForceRefreshCardIndices(); } catch { }
+        }
+        GameHelper.RefreshAllVisibleCards();
+        OnDeckChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Moves a combat card model directly to the specified combat pile (Hand, Draw, Discard, or Exhaust).
+    /// </summary>
+    public static bool MoveCardToPile(CardModel card, PileType destination)
+    {
+        if (card == null)
+        {
+            ModLogger.Verbose("CardDirector", "MoveCardToPile: card is null.");
+            return false;
+        }
+
+        string cardName = card.GetType().Name;
+        var player = GameHelper.GetActivePlayer();
+        var combatState = player?.PlayerCombatState;
+        if (combatState == null)
+        {
+            ModLogger.Warn($"Cannot move card '{cardName}' to {destination}: not currently in combat.");
+            return false;
+        }
+
+        var targetPile = GetCombatPile(combatState, destination);
+        if (targetPile == null)
+        {
+            ModLogger.Warn($"Cannot move card '{cardName}': unsupported destination pile '{destination}'.");
+            return false;
+        }
+
+        var targetCombatCard = card;
+        if (card.Pile == null || !combatState.AllPiles.Any(p => p == card.Pile))
+        {
+            var match = combatState.AllPiles
+                .Where(p => p?.Cards != null)
+                .SelectMany(p => p.Cards)
+                .FirstOrDefault(c => c != null && (
+                    c == card ||
+                    (card.DeckVersion != null && c.DeckVersion == card.DeckVersion) ||
+                    c.DeckVersion == card ||
+                    c.CloneOf == card
+                ));
+
+            if (match == null)
+            {
+                ModLogger.Warn($"Cannot move card '{cardName}' to {destination}: no matching combat instance found.");
+                return false;
+            }
+            targetCombatCard = match;
+        }
+
+        if (targetCombatCard.Pile == targetPile)
+        {
+            ModLogger.Info($"Card '{cardName}' is already in {destination}.");
+            return false;
+        }
+
+        var oldPile = targetCombatCard.Pile;
+        bool wasInHand = oldPile == combatState.Hand;
+        var position = destination is PileType.Hand or PileType.Draw
+            ? CardPilePosition.Top
+            : CardPilePosition.Bottom;
+
+        try
+        {
+            TaskHelper.RunSafely(MoveCardToPileAsync(targetCombatCard, oldPile, targetPile, combatState, destination, position, wasInHand));
+            ModLogger.Info($"Moved card '{cardName}' from {oldPile?.Type.ToString() ?? "Unknown"} to {destination}.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ModLogger.Debug($"MoveCardToPile async dispatch fallback for '{cardName}' -> {destination}: {ex.Message}");
+            try
+            {
+                ManualMoveCardToPile(targetCombatCard, oldPile, targetPile, combatState, wasInHand);
+                if (wasInHand || destination == PileType.Hand)
+                {
+                    try { NPlayerHand.Instance?.ForceRefreshCardIndices(); } catch { }
+                }
+                GameHelper.RefreshAllVisibleCards();
+                OnDeckChanged?.Invoke();
+                return true;
+            }
+            catch (Exception fallbackEx)
+            {
+                ModLogger.Error($"Failed to move card '{cardName}' to {destination}", fallbackEx);
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Moves the first matching combat card not already in the destination pile to the specified combat pile.
+    /// </summary>
+    public static bool MoveCardToPile(string cardId, PileType destination)
+    {
+        if (string.IsNullOrWhiteSpace(cardId)) return false;
+
+        var player = GameHelper.GetActivePlayer();
+        var combatState = player?.PlayerCombatState;
+        if (combatState == null)
+        {
+            ModLogger.Warn($"Cannot move card '{cardId}' to {destination}: not currently in combat.");
+            return false;
+        }
+
+        var targetPile = GetCombatPile(combatState, destination);
+        if (targetPile == null)
+        {
+            ModLogger.Warn($"Cannot move card '{cardId}': unsupported destination pile '{destination}'.");
+            return false;
+        }
+
+        CardModel? match = null;
+        foreach (var pile in combatState.AllPiles)
+        {
+            if (pile == null || pile == targetPile || pile.Cards == null) continue;
+            match = pile.Cards.FirstOrDefault(c => CardMatchesId(c, cardId));
+            if (match != null) break;
+        }
+
+        if (match == null)
+        {
+            bool alreadyInTarget = targetPile.Cards?.Any(c => CardMatchesId(c, cardId)) == true;
+            ModLogger.Warn(alreadyInTarget
+                ? $"Cannot move card '{cardId}': all matching copies are already in {destination}."
+                : $"Cannot move card '{cardId}': not found in any active combat pile.");
+            return false;
+        }
+
+        return MoveCardToPile(match, destination);
+    }
+
     /// <summary>
     /// Moves a card from any combat pile (Draw, Discard, Exhaust) directly into the active combat hand.
     /// Creates the visual card node in the scene tree in real time.
@@ -1211,6 +1409,8 @@ public static class CardDirector
             int steps = Math.Clamp(Math.Abs(delta), 1, 100);
             int adjusted = 0;
             var targetLevels = new Dictionary<CardModel, int>();
+            var touchedPiles = new HashSet<CardPile>();
+            bool deckTouched = false;
 
             using (CardUpgradeHooks.EnterUnlimitedUpgradeScope())
             {
@@ -1227,6 +1427,16 @@ public static class CardDirector
                                 card.FinalizeUpgradeInternal();
                             }
                             targetLevels[card] = card.CurrentUpgradeLevel;
+                            if (card.Pile != null) touchedPiles.Add(card.Pile);
+                            if (card.DeckVersion != null && player?.Deck?.Cards != null && player.Deck.Cards.Contains(card.DeckVersion))
+                            {
+                                if (card.DeckVersion.CurrentUpgradeLevel != card.CurrentUpgradeLevel)
+                                {
+                                    SyncCardUpgradeLevel(card.DeckVersion, card.CurrentUpgradeLevel);
+                                    deckTouched = true;
+                                }
+                                targetLevels[card.DeckVersion] = card.CurrentUpgradeLevel;
+                            }
                             adjusted++;
                         }
                         else if (card.CurrentUpgradeLevel > 0)
@@ -1238,6 +1448,16 @@ public static class CardDirector
                                 card.EnergyCost?.SetCustomBaseCost(customCost);
                             }
                             targetLevels[card] = card.CurrentUpgradeLevel;
+                            if (card.Pile != null) touchedPiles.Add(card.Pile);
+                            if (card.DeckVersion != null && player?.Deck?.Cards != null && player.Deck.Cards.Contains(card.DeckVersion))
+                            {
+                                if (card.DeckVersion.CurrentUpgradeLevel != card.CurrentUpgradeLevel)
+                                {
+                                    SyncCardUpgradeLevel(card.DeckVersion, card.CurrentUpgradeLevel);
+                                    deckTouched = true;
+                                }
+                                targetLevels[card.DeckVersion] = card.CurrentUpgradeLevel;
+                            }
                             adjusted++;
                         }
                     }
@@ -1249,7 +1469,6 @@ public static class CardDirector
 
                 if (targetLevels.Count > 0 && player?.PlayerCombatState?.AllCards != null)
                 {
-                    var touchedPiles = new HashSet<CardPile>();
                     foreach (var combatCard in player.PlayerCombatState.AllCards)
                     {
                         if (combatCard == null) continue;
@@ -1267,16 +1486,19 @@ public static class CardDirector
                             catch { }
                         }
                     }
-                    foreach (var pile in touchedPiles)
-                    {
-                        try { pile.InvokeContentsChanged(); } catch { }
-                    }
                 }
             }
 
             if (adjusted > 0)
             {
-                try { player?.Deck?.InvokeContentsChanged(); } catch { }
+                foreach (var pile in touchedPiles)
+                {
+                    try { pile.InvokeContentsChanged(); } catch { }
+                }
+                if (deckTouched || (player?.Deck != null && touchedPiles.Contains(player.Deck)))
+                {
+                    try { player?.Deck?.InvokeContentsChanged(); } catch { }
+                }
                 GameHelper.RefreshAllVisibleCards();
                 OnDeckChanged?.Invoke();
             }

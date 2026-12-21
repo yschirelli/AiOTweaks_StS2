@@ -58,9 +58,9 @@ public partial class DebugConsole : CanvasLayer
         "help", "proceed", "nextact", "verbose", "debuglog", "god", "infenergy",
         "onehitkill", "ohk", "killall", "endturn", "gold", "setgold", "heal",
         "damage", "dmg", "setmaxhp", "relic", "rmrelic", "card", "handcard",
-        "rmcard", "removecard", "upcard", "upgradecard", "exhaustcard", "exhaust",
+        "rmcard", "removecard", "upcard", "upgradecard", "exhaustcard", "exhaust", "movecard",
         "enchantcard", "enchant", "clearenchant", "disenchant", "attr", "attribute",
-        "keyword", "event", "clearevent", "draw", "energy", "maxenergy", "endless",
+        "keyword", "loadout", "event", "clearevent", "draw", "energy", "maxenergy", "endless",
         "freeroam", "freemap", "seed", "playerdmg", "dmgmult", "playerdef", "defmult",
         "shop", "openshop", "merchant", "potion", "rmpotion", "clearpotions",
         "potionslots", "status", "power", "rmstatus", "clearstatus", "infpotions",
@@ -846,7 +846,8 @@ public partial class DebugConsole : CanvasLayer
             0 => lower switch
             {
                 "relic" or "rmrelic" => GameHelper.GetAllRelicIds(),
-                "card" or "handcard" or "rmcard" or "removecard" or "upcard" or "upgradecard" or "exhaustcard" or "exhaust" or "enchant" or "enchantcard" or "disenchant" or "clearenchant" or "attr" or "attribute" or "keyword" => GameHelper.GetAllCardIds(),
+                "card" or "handcard" or "rmcard" or "removecard" or "upcard" or "upgradecard" or "exhaustcard" or "exhaust" or "movecard" or "enchant" or "enchantcard" or "disenchant" or "clearenchant" or "attr" or "attribute" or "keyword" => GameHelper.GetAllCardIds(),
+                "loadout" => new[] { "list", "save", "load", "delete", "export", "import" },
                 "potion" or "rmpotion" => GameHelper.GetAllPotionIds(),
                 "event" or "eventnow" => GameHelper.GetAllEventIds(),
                 "status" or "power" or "rmstatus" => GameHelper.GetAllPowerIds(),
@@ -863,6 +864,8 @@ public partial class DebugConsole : CanvasLayer
             1 => lower switch
             {
                 "enchant" or "enchantcard" => GameHelper.GetAllEnchantmentIds(),
+                "movecard" => new[] { "hand", "draw", "discard", "exhaust" },
+                "loadout" => LoadoutStore.List(ConfigManager.GetLoadoutsFilePath()),
                 "attr" or "attribute" or "keyword" => GameHelper.GetAllCardKeywords().Select(k => k.ToString()),
                 "card" => new[] { "true", "false" },
                 "block" or "rmstatus" => new[] { "player", "all" },
@@ -871,6 +874,7 @@ public partial class DebugConsole : CanvasLayer
             2 => lower switch
             {
                 "attr" or "attribute" or "keyword" => new[] { "add", "remove", "toggle" },
+                "loadout" => new[] { "replace", "append" },
                 "status" or "power" => new[] { "player", "all" },
                 _ => Array.Empty<string>()
             },
